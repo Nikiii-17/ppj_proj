@@ -7,9 +7,7 @@ class Fungovani:
         self.prihlaseny_uzivatel = None
         self.on_login_success = on_login_success
 
-    # ======================================
-    # AUTHENTICATION
-    # ======================================
+    # ZASE PASSWORDY
 
     def register(self, username, password):
         return self.db.vytvor_ucet(username, password)
@@ -47,9 +45,7 @@ class Fungovani:
 
         return False, "Could not delete the account."
 
-    # ======================================
-    # ANIMALS
-    # ======================================
+    # ZVIRE
 
     def get_dogs(self):
         return self.db.seznam_psu()

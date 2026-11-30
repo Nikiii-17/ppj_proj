@@ -3,13 +3,11 @@ from tkinter import font, messagebox, filedialog, ttk
 from pathlib import Path
 from fungovani import Fungovani
 
-# ==========================================
-# THEME
-# ==========================================
+# TEMA
 
-BG = "#f1f5f9"          # page background
+BG = "#f1f5f9"          # POZADI
 WHITE = "#ffffff"
-PRIMARY = "#6366f1"     # indigo
+PRIMARY = "#6366f1"     # FIALKA
 PRIMARY_DARK = "#4f46e5"
 DARK = "#0f172a"
 TEXT = "#334155"
@@ -19,7 +17,7 @@ BORDER = "#e2e8f0"
 PHOTO_BG = "#e8ecf4"
 DANGER = "#dc2626"
 
-# Backwards-compatible names
+# NEJAKE BARVICKY A JMENA
 BLUE = PRIMARY_DARK
 
 HEALTH_COLORS = {
@@ -56,7 +54,7 @@ font_emoji = font.Font(family="Segoe UI Emoji", size=34)
 form_canvases = []
 scroll_amounts = {}
 
-# ---------- ttk styling ----------
+# STYLING
 
 style = ttk.Style()
 try:
@@ -78,24 +76,6 @@ style.map(
     bordercolor=[("focus", PRIMARY)],
     arrowcolor=[("hover", PRIMARY)]
 )
-style.configure(
-    "Modern.Vertical.TScrollbar",
-    background="#cbd5e1", troughcolor=BG,
-    bordercolor=BG, lightcolor="#cbd5e1", darkcolor="#cbd5e1",
-    arrowsize=0, gripcount=0, relief="flat", width=10
-)
-style.layout(
-    "Modern.Vertical.TScrollbar",
-    [("Vertical.Scrollbar.trough", {
-        "sticky": "ns",
-        "children": [("Vertical.Scrollbar.thumb",
-                      {"expand": "1", "sticky": "nswe"})]
-    })]
-)
-style.map(
-    "Modern.Vertical.TScrollbar",
-    background=[("active", SOFT), ("pressed", MUTED)]
-)
 
 root.option_add("*TCombobox*Listbox.font", font_ui)
 root.option_add("*TCombobox*Listbox.background", WHITE)
@@ -104,9 +84,7 @@ root.option_add("*TCombobox*Listbox.selectBackground", PRIMARY)
 root.option_add("*TCombobox*Listbox.selectForeground", WHITE)
 
 
-# ==========================================
-# HELPERS
-# ==========================================
+# HELPERY
 
 def shade(color, factor):
     """Darken (factor < 0) or lighten (factor > 0) any Tk color."""
@@ -171,6 +149,121 @@ def card_frame(parent, **kwargs):
     )
 
 
+class ModernScrollbar(tk.Canvas):
+    """Tenký moderní scrollbar se zaobleným posuvníkem."""
+
+    def __init__(self, parent, command=None, width=12,
+                 trough=BG, thumb="#cbd5e1",
+                 thumb_hover=SOFT, thumb_active=PRIMARY, **kwargs):
+        super().__init__(
+            parent, width=width, bg=trough,
+            highlightthickness=0, bd=0, **kwargs
+        )
+        self.command = command
+        self.thumb_w = width - 6
+        self.colors = (thumb, thumb_hover, thumb_active)
+        self.min_len = 36
+        self.pad = 3
+        self.lo, self.hi = 0.0, 1.0
+        self.hover = False
+        self.dragging = False
+        self.drag_offset = 0
+
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", self._on_motion)
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+
+    # API A SCROLL
+    def set(self, lo, hi):
+        self.lo, self.hi = float(lo), float(hi)
+        self._draw()
+
+    # GEOMETRIE?? TAK JO
+    def _geometry(self):
+        h = self.winfo_height()
+        track = max(1, h - 2 * self.pad)
+        frac = self.hi - self.lo
+        length = max(self.min_len, frac * track)
+        movable = max(1, track - length)
+        rest = 1 - frac
+        y0 = self.pad + (self.lo / rest * movable if rest > 0 else 0)
+        return y0, y0 + length, movable, rest
+
+    def _draw(self):
+        self.delete("thumb")
+
+        # KMO NEVIM NECO TO DELA
+        if self.hi - self.lo >= 1.0:
+            return
+
+        y0, y1, _, _ = self._geometry()
+        r = self.thumb_w / 2
+        x = self.winfo_width() / 2
+
+        if self.dragging:
+            color = self.colors[2]
+        elif self.hover:
+            color = self.colors[1]
+        else:
+            color = self.colors[0]
+
+        self.create_line(
+            x, y0 + r, x, y1 - r,
+            width=self.thumb_w, capstyle="round",
+            fill=color, tags="thumb"
+        )
+
+    def _over_thumb(self, y):
+        y0, y1, _, _ = self._geometry()
+        return y0 <= y <= y1
+
+    # STO- IDK BEZ TEHO TO NEFACHA
+    def _on_motion(self, event):
+        hover = self._over_thumb(event.y) and self.hi - self.lo < 1.0
+        if hover != self.hover:
+            self.hover = hover
+            self._draw()
+
+    def _on_leave(self, event):
+        if not self.dragging:
+            self.hover = False
+            self._draw()
+
+    def _on_press(self, event):
+        if self.hi - self.lo >= 1.0 or not self.command:
+            return
+
+        y0, y1, _, _ = self._geometry()
+
+        if y0 <= event.y <= y1:
+            self.dragging = True
+            self.drag_offset = event.y - y0
+            self._draw()
+        else:
+            # klik do dráhy = posun o stránku
+            direction = -1 if event.y < y0 else 1
+            self.command("scroll", direction, "pages")
+
+    def _on_drag(self, event):
+        if not self.dragging:
+            return
+
+        _, _, movable, rest = self._geometry()
+        new_y0 = event.y - self.drag_offset - self.pad
+        fraction = (new_y0 / movable) * rest
+        fraction = max(0.0, min(rest, fraction))
+        self.command("moveto", fraction)
+
+    def _on_release(self, event):
+        self.dragging = False
+        self._on_motion(event)
+        self._draw()
+
+
 def is_logged_in():
     return auth.prihlaseny_uzivatel is not None
 
@@ -208,9 +301,7 @@ def center_window(win, width, height):
     win.geometry(f"{width}x{height}+{x}+{y}")
 
 
-# ==========================================
-# AUTHENTICATION
-# ==========================================
+# PROSLO TOOO
 
 def login_success(username):
     update_account_ui()
@@ -220,9 +311,7 @@ def login_success(username):
 auth = Fungovani(on_login_success=login_success)
 
 
-# ==========================================
-# HEADER (brand + search + account)
-# ==========================================
+# HEADER
 
 header = tk.Frame(root, bg=WHITE)
 header.pack(fill="x")
@@ -238,7 +327,7 @@ tk.Label(
 ).pack(side="left", padx=(0, 25))
 
 
-# ---------- ACCOUNT BUTTONS ----------
+# UCET BUTTONY
 
 auth_frame = tk.Frame(header_inner, bg=WHITE)
 auth_frame.pack(side="right")
@@ -261,7 +350,7 @@ username_btn = button(
 )
 
 
-# ---------- SEARCH ----------
+# VYHLEDAVANI
 
 search_frame = tk.Frame(
     header_inner, bg="#f8fafc",
@@ -302,9 +391,7 @@ search_entry.bind("<FocusIn>", focus_in)
 search_entry.bind("<FocusOut>", focus_out)
 
 
-# ==========================================
-# ACCOUNT MENU
-# ==========================================
+# UCET MENU
 
 def open_account_menu():
     if not is_logged_in():
@@ -375,9 +462,7 @@ def open_account_menu():
     ).pack(fill="x", padx=30, pady=(0, 12), ipady=4)
 
 
-# ==========================================
-# LOGIN / REGISTER
-# ==========================================
+# LOGIN A ZALOZENI
 
 def auth_window(register=False):
     win = tk.Toplevel(root)
@@ -463,9 +548,7 @@ login_btn.config(command=lambda: auth_window(False))
 signup_btn.config(command=lambda: auth_window(True))
 
 
-# ==========================================
-# MAIN AREA + HERO
-# ==========================================
+# HLAVNI CAST
 
 main = tk.Frame(root, bg=BG)
 main.pack(fill="both", expand=True, padx=35, pady=(20, 15))
@@ -494,12 +577,10 @@ add_dog_btn = button(
     bg="white", fg=PRIMARY_DARK, padx=18, pady=10
 )
 
-# Tlačítko se zobrazí až po přihlášení.
+# ZACATEK ADMINISTRACE
 
 
-# ==========================================
-# FILTERS
-# ==========================================
+# FILTRY
 
 filter_type = tk.StringVar(value="All")
 filter_gender = tk.StringVar(value="All")
@@ -603,9 +684,7 @@ min_entry.bind("<KeyRelease>", lambda event: apply_filters())
 max_entry.bind("<KeyRelease>", lambda event: apply_filters())
 
 
-# ==========================================
-# ANIMAL CARDS AREA
-# ==========================================
+# KARTY
 
 list_header = tk.Frame(main, bg=BG)
 list_header.pack(fill="x", pady=(0, 8))
@@ -621,15 +700,16 @@ count_label = tk.Label(
 )
 count_label.pack(side="left", padx=(10, 0), pady=(3, 0))
 
+# STRANKOVANI IG MOC NEFACHZA
+pager_frame = tk.Frame(main, bg=BG)
+pager_frame.pack(side="bottom", fill="x", pady=(8, 0))
+
 scroll_frame = tk.Frame(main, bg=BG)
 scroll_frame.pack(fill="both", expand=True)
 
 canvas = tk.Canvas(scroll_frame, bg=BG, highlightthickness=0)
 
-scrollbar = ttk.Scrollbar(
-    scroll_frame, orient="vertical", command=canvas.yview,
-    style="Modern.Vertical.TScrollbar"
-)
+scrollbar = ModernScrollbar(scroll_frame, command=canvas.yview, width=14)
 
 canvas.configure(yscrollcommand=scrollbar.set)
 scrollbar.pack(side="right", fill="y")
@@ -648,8 +728,10 @@ cards.bind(
 
 current_animals = []
 current_cols = 3
+current_page = 1
 MAX_COLS = 4
 MIN_CARD_WIDTH = 290
+ROWS_PER_PAGE = 3   # KOLKO KARET V ROW
 
 
 def on_canvas_resize(event):
@@ -667,9 +749,7 @@ def on_canvas_resize(event):
 canvas.bind("<Configure>", on_canvas_resize)
 
 
-# ==========================================
-# SCROLLING - MOUSE + TOUCHPAD
-# ==========================================
+# SCROLL TOUCHPAD?? NEFUNGUJE
 
 def global_mousewheel(event):
     widget = root.winfo_containing(event.x_root, event.y_root)
@@ -730,9 +810,7 @@ root.bind_all("<Button-4>", global_mousewheel)
 root.bind_all("<Button-5>", global_mousewheel)
 
 
-# ==========================================
-# LOAD PHOTOS
-# ==========================================
+# NACTI FOTKY
 
 def load_photo(path, label, max_size=(320, 220), kind=None):
     emoji = TYPE_EMOJI.get(kind or "Unknown", "🐾")
@@ -788,10 +866,7 @@ def load_photo(path, label, max_size=(320, 220), kind=None):
     )
     label.image = photo
 
-
-# ==========================================
-# ANIMAL DETAIL WINDOW
-# ==========================================
+# DETAIL
 
 def open_animal_details(dog):
     win = tk.Toplevel(root)
@@ -898,10 +973,7 @@ def open_animal_details(dog):
         bg=BORDER, fg=DARK
     ).pack(fill="x", pady=(14, 0), ipady=7)
 
-
-# ==========================================
-# ADD / EDIT ANIMAL FORM
-# ==========================================
+# ADD / EDIT 
 
 def open_dog_form(dog=None):
     if not is_logged_in():
@@ -930,30 +1002,37 @@ def open_dog_form(dog=None):
         bg=BG, fg=DARK
     ).pack(pady=(18, 8))
 
-    # SCROLLABLE FORM
+    # SCROLL FORMULAR
 
     area = tk.Frame(win, bg=BG)
-    area.pack(fill="both", expand=True)
+    area.pack(fill="both", expand=True, padx=(0, 4))
 
     form_canvas = tk.Canvas(
-        area, bg=BG, highlightthickness=0
+        area,
+        bg=BG,
+        highlightthickness=0,
+        bd=0
     )
 
-    form_scroll = ttk.Scrollbar(
-        area, orient="vertical", command=form_canvas.yview,
-        style="Modern.Vertical.TScrollbar"
+    form_scroll = ModernScrollbar(
+        area, command=form_canvas.yview, width=12
     )
 
-    form_canvas.configure(yscrollcommand=form_scroll.set)
     form_scroll.pack(side="right", fill="y")
     form_canvas.pack(side="left", fill="both", expand=True)
+
+    form_canvas.configure(
+        yscrollcommand=form_scroll.set
+    )
 
     form_canvases.append(form_canvas)
 
     form_wrapper = tk.Frame(form_canvas, bg=BG)
 
     form_id = form_canvas.create_window(
-        (0, 0), window=form_wrapper, anchor="nw"
+        (0, 0),
+        window=form_wrapper,
+        anchor="nw"
     )
 
     form = tk.Frame(form_wrapper, bg=BG)
@@ -965,12 +1044,26 @@ def open_dog_form(dog=None):
         )
 
     def resize_form(event):
-        form_canvas.itemconfig(form_id, width=event.width)
+        form_canvas.itemconfig(
+            form_id,
+            width=event.width
+        )
         form_canvas.after_idle(update_form_scroll)
 
-    form.bind("<Configure>", update_form_scroll)
-    form_wrapper.bind("<Configure>", update_form_scroll)
-    form_canvas.bind("<Configure>", resize_form)
+    form_wrapper.bind(
+        "<Configure>",
+        update_form_scroll
+    )
+
+    form.bind(
+        "<Configure>",
+        update_form_scroll
+    )
+
+    form_canvas.bind(
+        "<Configure>",
+        resize_form
+    )
 
     def remove_form_canvas(event):
         if event.widget == win:
@@ -981,7 +1074,10 @@ def open_dog_form(dog=None):
 
     win.bind("<Destroy>", remove_form_canvas)
 
-    # PHOTO
+    # AKTUALIZACE
+    win.after(100, update_form_scroll)
+
+    # FOTKA
 
     selected_image = dog.get("image_path") if editing else None
 
@@ -1034,7 +1130,7 @@ def open_dog_form(dog=None):
         bg=WHITE, fg=DARK
     ).pack(fill="x", pady=(0, 14), ipady=2)
 
-    # INPUT FIELDS
+    # DOPLNOVACKA
 
     def field(label, value=""):
         tk.Label(
@@ -1085,7 +1181,7 @@ def open_dog_form(dog=None):
         dog.get("breed", "") if editing else ""
     )
 
-    # AGE - NUMBER + UNIT
+    # VEK A VYBER
 
     tk.Label(
         form, text="Age",
@@ -1239,9 +1335,7 @@ def open_dog_form(dog=None):
     ).pack(fill="x", ipady=8, pady=(0, 15))
 
 
-# ==========================================
-# DELETE ANIMAL
-# ==========================================
+# MAZANI ZVIRAT
 
 def delete_dog(dog):
     if not is_logged_in():
@@ -1274,9 +1368,7 @@ def delete_dog(dog):
         )
 
 
-# ==========================================
-# ANIMAL CARDS
-# ==========================================
+# KARTICKYY
 
 def bind_card_hover(card):
     """Highlight the card border while the mouse is over it."""
@@ -1378,11 +1470,14 @@ def create_card(dog, row, col):
     bind_card_hover(card)
 
 
-# ==========================================
-# FILTERING AND SEARCH
-# ==========================================
+# FILTER A VYHLED
 
-def apply_filters():
+def apply_filters(reset_page=True):
+    global current_page
+
+    if reset_page:
+        current_page = 1
+
     animals = auth.get_dogs()
 
     search_text = search_entry.get().strip().lower()
@@ -1483,12 +1578,100 @@ clear_btn = button(
 clear_btn.pack(side="left", padx=10, pady=(19, 0))
 
 
-# ==========================================
-# DISPLAY ANIMALS
-# ==========================================
+# UKAZUJE ZVIRATKA
+
+def go_to_page(page):
+    global current_page
+
+    current_page = page
+    display_dogs(current_animals)
+
+
+def page_numbers(current, total):
+    """Čísla stránek k zobrazení; None = tři tečky."""
+    pages = sorted(
+        p for p in {1, total, current - 1, current, current + 1}
+        if 1 <= p <= total
+    )
+
+    result = []
+
+    for p in pages:
+        if result:
+            gap = p - result[-1]
+
+            if gap == 2:
+                result.append(result[-1] + 1)
+            elif gap > 2:
+                result.append(None)
+
+        result.append(p)
+
+    return result
+
+
+def build_pager(total_pages):
+    for widget in pager_frame.winfo_children():
+        widget.destroy()
+
+    if total_pages <= 1:
+        return
+
+    inner = tk.Frame(pager_frame, bg=BG)
+    inner.pack()
+
+    def nav_button(text, page, enabled):
+        btn = button(
+            inner, text,
+            (lambda: go_to_page(page)) if enabled else (lambda: None),
+            bg=WHITE, fg=DARK if enabled else SOFT,
+            padx=12, pady=5
+        )
+        btn.config(
+            highlightthickness=1, highlightbackground=BORDER,
+            cursor="hand2" if enabled else "arrow"
+        )
+
+        if not enabled:
+            btn.unbind("<Enter>")
+            btn.unbind("<Leave>")
+
+        btn.pack(side="left", padx=3)
+
+    nav_button("‹  Prev", current_page - 1, current_page > 1)
+
+    for p in page_numbers(current_page, total_pages):
+        if p is None:
+            tk.Label(
+                inner, text="…", font=font_ui_bold,
+                bg=BG, fg=MUTED
+            ).pack(side="left", padx=4)
+            continue
+
+        if p == current_page:
+            btn = button(
+                inner, str(p), lambda: None,
+                bg=PRIMARY, fg="white", padx=10, pady=5, width=3
+            )
+            btn.unbind("<Enter>")
+            btn.unbind("<Leave>")
+            btn.config(cursor="arrow")
+        else:
+            btn = button(
+                inner, str(p), lambda page=p: go_to_page(page),
+                bg=WHITE, fg=DARK, padx=10, pady=5, width=3
+            )
+            btn.config(
+                highlightthickness=1, highlightbackground=BORDER
+            )
+
+        btn.pack(side="left", padx=3)
+
+    nav_button("Next  ›", current_page + 1, current_page < total_pages)
+
 
 def display_dogs(animals, reset_scroll=True):
-    global current_animals
+    global current_animals, current_page
 
     current_animals = animals
 
@@ -1496,9 +1679,24 @@ def display_dogs(animals, reset_scroll=True):
         widget.destroy()
 
     total = len(animals)
-    count_label.config(
-        text=f"{total} animal{'s' if total != 1 else ''}"
-    )
+    per_page = current_cols * ROWS_PER_PAGE
+    total_pages = max(1, -(-total // per_page))
+    current_page = max(1, min(current_page, total_pages))
+
+    start = (current_page - 1) * per_page
+    page_items = animals[start:start + per_page]
+
+    if total > per_page:
+        count_label.config(
+            text=(f"{total} animals  ·  showing "
+                  f"{start + 1}–{start + len(page_items)}")
+        )
+    else:
+        count_label.config(
+            text=f"{total} animal{'s' if total != 1 else ''}"
+        )
+
+    build_pager(total_pages)
 
     if not animals:
         empty = tk.Frame(cards, bg=BG)
@@ -1521,7 +1719,7 @@ def display_dogs(animals, reset_scroll=True):
         ).pack()
 
     else:
-        for i, animal in enumerate(animals):
+        for i, animal in enumerate(page_items):
             create_card(animal, i // current_cols, i % current_cols)
 
     for col in range(MAX_COLS):
@@ -1549,12 +1747,10 @@ def refresh_dogs():
     if current_breed not in ["All"] + breeds:
         filter_breed.set("All")
 
-    apply_filters()
+    apply_filters(reset_page=False)
 
 
-# ==========================================
-# START
-# ==========================================
+# ZAPNI SE
 
 add_dog_btn.config(command=open_dog_form)
 

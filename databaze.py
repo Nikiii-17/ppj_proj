@@ -63,9 +63,7 @@ class Databaze:
                         f"ALTER TABLE dogs ADD COLUMN {name} {definition}"
                     )
 
-    # ======================================
-    # USERS
-    # ======================================
+    # PRIHLASENI
 
     def vytvor_ucet(self, username, password):
         username = username.strip()
@@ -132,9 +130,7 @@ class Databaze:
 
             return cursor.rowcount > 0
 
-    # ======================================
-    # ANIMALS
-    # ======================================
+    # ZVIRATA
 
     def seznam_psu(self):
         with self.pripoj() as conn:
