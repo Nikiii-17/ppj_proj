@@ -1,4 +1,3 @@
-
 from databaze import Databaze
 
 
@@ -7,6 +6,10 @@ class Fungovani:
         self.db = Databaze()
         self.prihlaseny_uzivatel = None
         self.on_login_success = on_login_success
+
+    # ======================================
+    # AUTHENTICATION
+    # ======================================
 
     def register(self, username, password):
         return self.db.vytvor_ucet(username, password)
@@ -35,6 +38,7 @@ class Fungovani:
             return False, "No user is logged in."
 
         user_id = self.prihlaseny_uzivatel["id"]
+
         deleted = self.db.smaz_uzivatele(user_id)
 
         if deleted:
@@ -43,17 +47,62 @@ class Fungovani:
 
         return False, "Could not delete the account."
 
+    # ======================================
+    # ANIMALS
+    # ======================================
+
     def get_dogs(self):
         return self.db.seznam_psu()
 
     def add_dog(
         self,
         name,
+        animal_type="Unknown",
+        gender="Unknown",
         breed="",
         age=None,
+        age_unit="Years",
+        health_status="Unknown",
         description="",
         image_path=None
     ):
         return self.db.pridej_psa(
-            name, breed, age, description, image_path
+            name,
+            animal_type,
+            gender,
+            breed,
+            age,
+            age_unit,
+            health_status,
+            description,
+            image_path
         )
+
+    def edit_dog(
+        self,
+        dog_id,
+        name,
+        animal_type="Unknown",
+        gender="Unknown",
+        breed="",
+        age=None,
+        age_unit="Years",
+        health_status="Unknown",
+        description="",
+        image_path=None
+    ):
+        return self.db.uprav_psa(
+            dog_id,
+            name,
+            animal_type,
+            gender,
+            breed,
+            age,
+            age_unit,
+            health_status,
+            description,
+            image_path
+        )
+
+    def delete_dog(self, dog_id):
+        return self.db.smaz_psa(dog_id)

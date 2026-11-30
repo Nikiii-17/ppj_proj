@@ -1,438 +1,1564 @@
-
 import tkinter as tk
-from tkinter import font, messagebox
-
+from tkinter import font, messagebox, filedialog, ttk
+from pathlib import Path
 from fungovani import Fungovani
 
+# ==========================================
+# THEME
+# ==========================================
 
-# ==========================================
-# DASHBOARD
-# ==========================================
+BG = "#f1f5f9"          # page background
+WHITE = "#ffffff"
+PRIMARY = "#6366f1"     # indigo
+PRIMARY_DARK = "#4f46e5"
+DARK = "#0f172a"
+TEXT = "#334155"
+MUTED = "#64748b"
+SOFT = "#94a3b8"
+BORDER = "#e2e8f0"
+PHOTO_BG = "#e8ecf4"
+DANGER = "#dc2626"
+
+# Backwards-compatible names
+BLUE = PRIMARY_DARK
+
+HEALTH_COLORS = {
+    "Healthy": ("#dcfce7", "#166534"),
+    "Under treatment": ("#fef3c7", "#92400e"),
+    "Special care": ("#fee2e2", "#991b1b"),
+    "Unknown": ("#e2e8f0", "#475569"),
+}
+
+TYPE_EMOJI = {"Dog": "🐶", "Cat": "🐱", "Other": "🐾", "Unknown": "🐾"}
 
 root = tk.Tk()
-root.title("Welcome - Dashboard")
+root.title("Paws Home - Dashboard")
 
-window_width = 900
-window_height = 650
-
-screen_width = root.winfo_screenwidth()
-screen_height = root.winfo_screenheight()
-
-x = (screen_width // 2) - (window_width // 2)
-y = (screen_height // 2) - (window_height // 2)
-
-root.geometry(f"{window_width}x{window_height}+{x}+{y}")
-root.config(bg="#f8fafc")
+W, H = 1100, 760
+root.geometry(
+    f"{W}x{H}+{(root.winfo_screenwidth()-W)//2}+"
+    f"{(root.winfo_screenheight()-H)//2}"
+)
+root.minsize(760, 520)
+root.configure(bg=BG)
 root.resizable(True, True)
 
-
-# Fonty
-font_title = font.Font(family="Segoe UI", size=20, weight="bold")
+font_title = font.Font(family="Segoe UI", size=24, weight="bold")
+font_brand = font.Font(family="Segoe UI", size=15, weight="bold")
+font_heading = font.Font(family="Segoe UI", size=14, weight="bold")
 font_sub = font.Font(family="Segoe UI", size=10)
+font_small = font.Font(family="Segoe UI", size=8, weight="bold")
 font_ui = font.Font(family="Segoe UI", size=10)
-font_card_title = font.Font(family="Segoe UI", size=12, weight="bold")
+font_ui_bold = font.Font(family="Segoe UI", size=10, weight="bold")
+font_card = font.Font(family="Segoe UI", size=12, weight="bold")
+font_emoji = font.Font(family="Segoe UI Emoji", size=34)
+
+form_canvases = []
+scroll_amounts = {}
+
+# ---------- ttk styling ----------
+
+style = ttk.Style()
+try:
+    style.theme_use("clam")
+except tk.TclError:
+    pass
+
+style.configure(
+    "TCombobox",
+    fieldbackground=WHITE, background=WHITE,
+    foreground=TEXT, bordercolor=BORDER,
+    lightcolor=WHITE, darkcolor=WHITE,
+    arrowcolor=MUTED, padding=5, relief="flat"
+)
+style.map(
+    "TCombobox",
+    fieldbackground=[("readonly", WHITE)],
+    foreground=[("readonly", TEXT)],
+    bordercolor=[("focus", PRIMARY)],
+    arrowcolor=[("hover", PRIMARY)]
+)
+style.configure(
+    "Modern.Vertical.TScrollbar",
+    background="#cbd5e1", troughcolor=BG,
+    bordercolor=BG, lightcolor="#cbd5e1", darkcolor="#cbd5e1",
+    arrowsize=0, gripcount=0, relief="flat", width=10
+)
+style.layout(
+    "Modern.Vertical.TScrollbar",
+    [("Vertical.Scrollbar.trough", {
+        "sticky": "ns",
+        "children": [("Vertical.Scrollbar.thumb",
+                      {"expand": "1", "sticky": "nswe"})]
+    })]
+)
+style.map(
+    "Modern.Vertical.TScrollbar",
+    background=[("active", SOFT), ("pressed", MUTED)]
+)
+
+root.option_add("*TCombobox*Listbox.font", font_ui)
+root.option_add("*TCombobox*Listbox.background", WHITE)
+root.option_add("*TCombobox*Listbox.foreground", TEXT)
+root.option_add("*TCombobox*Listbox.selectBackground", PRIMARY)
+root.option_add("*TCombobox*Listbox.selectForeground", WHITE)
 
 
 # ==========================================
-# PRIHLASOVACI LOGIKA
+# HELPERS
+# ==========================================
+
+def shade(color, factor):
+    """Darken (factor < 0) or lighten (factor > 0) any Tk color."""
+    r, g, b = (c // 256 for c in root.winfo_rgb(color))
+
+    if factor < 0:
+        r, g, b = (int(c * (1 + factor)) for c in (r, g, b))
+    else:
+        r, g, b = (int(c + (255 - c) * factor) for c in (r, g, b))
+
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def button(parent, text, command, bg=PRIMARY, fg="white", **kwargs):
+    kwargs.setdefault("padx", 14)
+    kwargs.setdefault("pady", 6)
+
+    btn = tk.Button(
+        parent, text=text, command=command, font=font_ui_bold,
+        bg=bg, fg=fg, relief="flat", bd=0, cursor="hand2",
+        activebackground=shade(bg, -0.1), activeforeground=fg,
+        highlightthickness=0, **kwargs
+    )
+
+    hover = shade(bg, -0.08)
+    btn.bind("<Enter>", lambda e: btn.config(bg=hover))
+    btn.bind("<Leave>", lambda e: btn.config(bg=bg))
+
+    return btn
+
+
+def dropdown(parent, variable, values):
+    return ttk.Combobox(
+        parent,
+        textvariable=variable,
+        values=values,
+        state="readonly",
+        font=font_ui
+    )
+
+
+def styled_entry(parent, **kwargs):
+    return tk.Entry(
+        parent, font=font_ui, bg=WHITE, fg=TEXT,
+        insertbackground=TEXT, relief="flat", bd=0,
+        highlightthickness=1, highlightbackground=BORDER,
+        highlightcolor=PRIMARY, **kwargs
+    )
+
+
+def badge(parent, text, bg, fg):
+    return tk.Label(
+        parent, text=text, font=font_small,
+        bg=bg, fg=fg, padx=9, pady=3
+    )
+
+
+def card_frame(parent, **kwargs):
+    return tk.Frame(
+        parent, bg=WHITE,
+        highlightbackground=BORDER, highlightthickness=1, **kwargs
+    )
+
+
+def is_logged_in():
+    return auth.prihlaseny_uzivatel is not None
+
+
+def update_account_ui():
+    if is_logged_in():
+        login_btn.pack_forget()
+        signup_btn.pack_forget()
+
+        username_btn.config(
+            text="👤  " + auth.prihlaseny_uzivatel["username"]
+        )
+
+        if not username_btn.winfo_manager():
+            username_btn.pack(side="left")
+
+        if not add_dog_btn.winfo_manager():
+            add_dog_btn.pack(side="right")
+
+    else:
+        username_btn.pack_forget()
+
+        if not login_btn.winfo_manager():
+            login_btn.pack(side="left", padx=(0, 8))
+
+        if not signup_btn.winfo_manager():
+            signup_btn.pack(side="left")
+
+        add_dog_btn.pack_forget()
+
+
+def center_window(win, width, height):
+    x = (win.winfo_screenwidth() - width) // 2
+    y = (win.winfo_screenheight() - height) // 2
+    win.geometry(f"{width}x{height}+{x}+{y}")
+
+
+# ==========================================
+# AUTHENTICATION
 # ==========================================
 
 def login_success(username):
-    login_btn.pack_forget()
-    signup_btn.pack_forget()
-
-    username_label.config(text=username)
-    username_label.pack(side="left")
+    update_account_ui()
+    refresh_dogs()
 
 
 auth = Fungovani(on_login_success=login_success)
 
 
 # ==========================================
-# HLAVNI KONTEJNER
+# HEADER (brand + search + account)
 # ==========================================
 
-main_container = tk.Frame(root, bg="#f8fafc")
-main_container.pack(fill="both", expand=True, padx=40, pady=30)
+header = tk.Frame(root, bg=WHITE)
+header.pack(fill="x")
 
-top_bar = tk.Frame(main_container, bg="#f8fafc")
-top_bar.pack(fill="x", pady=(0, 25))
+tk.Frame(root, bg=BORDER, height=1).pack(fill="x")
+
+header_inner = tk.Frame(header, bg=WHITE)
+header_inner.pack(fill="x", padx=35, pady=14)
+
+tk.Label(
+    header_inner, text="🐾 Paws Home",
+    font=font_brand, bg=WHITE, fg=PRIMARY_DARK
+).pack(side="left", padx=(0, 25))
 
 
-# Vyhledavani
+# ---------- ACCOUNT BUTTONS ----------
+
+auth_frame = tk.Frame(header_inner, bg=WHITE)
+auth_frame.pack(side="right")
+
+login_btn = button(
+    auth_frame, "Log In", lambda: None,
+    bg=WHITE, fg=PRIMARY_DARK, padx=14, pady=8
+)
+login_btn.pack(side="left", padx=(0, 8))
+
+signup_btn = button(
+    auth_frame, "Create Account", lambda: None,
+    padx=16, pady=8
+)
+signup_btn.pack(side="left")
+
+username_btn = button(
+    auth_frame, "", lambda: open_account_menu(),
+    bg="#eef2ff", fg=PRIMARY_DARK, padx=14, pady=8
+)
+
+
+# ---------- SEARCH ----------
+
 search_frame = tk.Frame(
-    top_bar,
-    bg="white",
-    highlightbackground="#cbd5e1",
+    header_inner, bg="#f8fafc",
+    highlightbackground=BORDER,
     highlightthickness=1
 )
 search_frame.pack(side="left", fill="x", expand=True, padx=(0, 20))
 
 search_entry = tk.Entry(
-    search_frame,
-    font=font_ui,
-    bg="white",
-    fg="#334155",
-    bd=0,
-    highlightthickness=0
+    search_frame, font=font_ui,
+    bg="#f8fafc", fg=SOFT, bd=0, relief="flat",
+    insertbackground=TEXT
 )
 search_entry.pack(side="left", fill="both", expand=True, padx=12, ipady=8)
-search_entry.insert(0, "Hej neco hledej idk")
 
-search_btn = tk.Button(
-    search_frame,
-    text="🔍",
-    font=font_ui,
-    bg="white",
-    fg="#64748b",
-    bd=0,
-    cursor="hand2",
-    activebackground="white"
-)
-search_btn.pack(side="right", padx=10)
+PLACEHOLDER = "Search for an animal..."
+search_entry.insert(0, PLACEHOLDER)
 
 
-# Prihlasovani
-auth_frame = tk.Frame(top_bar, bg="#f8fafc")
-auth_frame.pack(side="right")
+def focus_in(event):
+    search_frame.config(highlightbackground=PRIMARY)
 
-login_btn = tk.Button(
-    auth_frame,
-    text="Log In",
-    font=font_ui,
-    bg="#f8fafc",
-    fg="#4f46e5",
-    bd=0,
-    activebackground="#f8fafc",
-    cursor="hand2"
-)
-login_btn.pack(side="left", padx=(0, 15))
-
-signup_btn = tk.Button(
-    auth_frame,
-    text="Create Account",
-    font=font_ui,
-    bg="#4f46e5",
-    fg="white",
-    relief="flat",
-    padx=16,
-    pady=8,
-    cursor="hand2",
-    activebackground="#4338ca",
-    activeforeground="white"
-)
-signup_btn.pack(side="left")
+    if search_entry.get() == PLACEHOLDER:
+        search_entry.delete(0, "end")
+        search_entry.config(fg=TEXT)
 
 
-username_label = tk.Button(
-    auth_frame,
-    text="",
-    font=font_ui,
-    bg="#4f46e5",
-    fg="white",
-    activebackground="#4338ca",
-    activeforeground="white",
-    relief="flat",
-    bd=0,
-    padx=12,
-    pady=8,
-    cursor="hand2",
-    command=lambda: open_account_menu()
-)
+def focus_out(event):
+    search_frame.config(highlightbackground=BORDER)
+
+    if not search_entry.get().strip():
+        search_entry.delete(0, "end")
+        search_entry.insert(0, PLACEHOLDER)
+        search_entry.config(fg=SOFT)
 
 
+search_entry.bind("<FocusIn>", focus_in)
+search_entry.bind("<FocusOut>", focus_out)
+
+
+# ==========================================
+# ACCOUNT MENU
+# ==========================================
 
 def open_account_menu():
-    if auth.prihlaseny_uzivatel is None:
+    if not is_logged_in():
         return
 
     menu = tk.Toplevel(root)
     menu.title("Account")
-    menu.geometry("260x180")
-    menu.config(bg="#f8fafc")
+    center_window(menu, 300, 240)
+    menu.configure(bg=BG)
     menu.resizable(False, False)
     menu.transient(root)
     menu.grab_set()
 
     tk.Label(
-        menu,
-        text=f"Logged in as\n{auth.prihlaseny_uzivatel['username']}",
-        font=font_ui,
-        bg="#f8fafc",
-        fg="#0f172a"
-    ).pack(pady=(18, 12))
+        menu, text="👤", font=font.Font(size=28), bg=BG
+    ).pack(pady=(18, 0))
 
-    def perform_logout():
+    tk.Label(
+        menu, text="Logged in as",
+        font=font_sub, bg=BG, fg=MUTED
+    ).pack(pady=(4, 0))
+
+    tk.Label(
+        menu,
+        text=auth.prihlaseny_uzivatel["username"],
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(pady=(0, 14))
+
+    def logout():
         auth.logout()
         menu.destroy()
+        update_account_ui()
+        refresh_dogs()
 
-        username_label.pack_forget()
-        login_btn.pack(side="left", padx=(0, 15))
-        signup_btn.pack(side="left")
-
-    def perform_delete():
-        confirmed = messagebox.askyesno(
+    def delete_account():
+        confirm = messagebox.askyesno(
             "Delete Account",
             "Are you sure you want to permanently delete your account?",
             parent=menu
         )
 
-        if not confirmed:
+        if not confirm:
             return
 
-        success, message = auth.delete_account()
+        ok, msg = auth.delete_account()
 
-        if success:
+        if ok:
             menu.destroy()
-            username_label.pack_forget()
-            login_btn.pack(side="left", padx=(0, 15))
-            signup_btn.pack(side="left")
+            update_account_ui()
+            refresh_dogs()
 
             messagebox.showinfo(
-                "Delete Account",
-                message,
-                parent=root
+                "Delete Account", msg, parent=root
             )
         else:
             messagebox.showerror(
-                "Delete Account",
-                message,
-                parent=menu
+                "Delete Account", msg, parent=menu
             )
 
-    tk.Button(
-        menu,
-        text="Log Out",
-        font=font_ui,
-        bg="#e2e8f0",
-        fg="#0f172a",
-        relief="flat",
-        cursor="hand2",
-        command=perform_logout
-    ).pack(fill="x", padx=25, pady=(0, 8), ipady=4)
+    button(
+        menu, "Log Out", logout,
+        bg=BORDER, fg=DARK
+    ).pack(fill="x", padx=30, pady=(0, 8), ipady=4)
 
-    tk.Button(
-        menu,
-        text="Delete Account",
-        font=font_ui,
-        bg="#dc2626",
-        fg="white",
-        activebackground="#b91c1c",
-        activeforeground="white",
-        relief="flat",
-        cursor="hand2",
-        command=perform_delete
-    ).pack(fill="x", padx=25, pady=(0, 12), ipady=4)
+    button(
+        menu, "Delete Account", delete_account,
+        bg="#fee2e2", fg="#b91c1c"
+    ).pack(fill="x", padx=30, pady=(0, 12), ipady=4)
+
 
 # ==========================================
-# PRIHLASOVACI A REGISTRACNI OKNA
-# Grafika je pouze v demo.py
+# LOGIN / REGISTER
 # ==========================================
 
-def open_login_window():
+def auth_window(register=False):
     win = tk.Toplevel(root)
-    win.title("Log In")
-    win.geometry("350x300")
-    win.config(bg="#f8fafc")
+    win.title("Create Account" if register else "Log In")
+    center_window(win, 380, 400)
+    win.configure(bg=BG)
     win.resizable(False, False)
+    win.transient(root)
     win.grab_set()
 
-    f_title = font.Font(family="Segoe UI", size=14, weight="bold")
-    f_ui = font.Font(family="Segoe UI", size=10)
+    tk.Label(
+        win, text="🐾", font=font.Font(size=30), bg=BG
+    ).pack(pady=(22, 0))
 
     tk.Label(
-        win, text="Welcome Back", font=f_title,
-        bg="#f8fafc", fg="#0f172a"
-    ).pack(pady=(25, 15))
+        win,
+        text="Create Account" if register else "Welcome Back",
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(pady=(4, 2))
 
     tk.Label(
-        win, text="Username", font=f_ui,
-        bg="#f8fafc", fg="#334155"
-    ).pack(anchor="w", padx=30)
+        win,
+        text=("Join us to manage animals" if register
+              else "Log in to manage animals"),
+        font=font_sub, bg=BG, fg=MUTED
+    ).pack(pady=(0, 18))
 
-    entry_user = tk.Entry(
-        win, font=f_ui, bg="white", fg="#334155",
-        highlightbackground="#cbd5e1",
-        highlightthickness=1, bd=0
-    )
-    entry_user.pack(fill="x", padx=30, pady=(5, 10), ipady=5)
+    entries = {}
 
-    tk.Label(
-        win, text="Password", font=f_ui,
-        bg="#f8fafc", fg="#334155"
-    ).pack(anchor="w", padx=30)
+    for label, key, show in (
+        ("Username", "user", ""),
+        ("Password", "pass", "*")
+    ):
+        tk.Label(
+            win, text=label, font=font_ui,
+            bg=BG, fg=TEXT
+        ).pack(anchor="w", padx=35)
 
-    entry_pass = tk.Entry(
-        win, font=f_ui, show="*", bg="white", fg="#334155",
-        highlightbackground="#cbd5e1",
-        highlightthickness=1, bd=0
-    )
-    entry_pass.pack(fill="x", padx=30, pady=(5, 20), ipady=5)
-
-    def submit_login():
-        success, message = auth.login(
-            entry_user.get(),
-            entry_pass.get()
+        entry = styled_entry(win, show=show)
+        entry.pack(
+            fill="x", padx=35,
+            pady=(5, 12 if key == "user" else 22), ipady=7
         )
+        entries[key] = entry
 
-        if success:
-            win.destroy()
-            messagebox.showinfo("Log In", message, parent=root)
+    def submit():
+        if register:
+            ok, msg = auth.register(
+                entries["user"].get(),
+                entries["pass"].get()
+            )
         else:
-            messagebox.showerror("Log In", message, parent=win)
+            ok, msg = auth.login(
+                entries["user"].get(),
+                entries["pass"].get()
+            )
 
-    tk.Button(
-        win, text="Log In", font=f_ui,
-        bg="#4f46e5", fg="white", bd=0,
-        cursor="hand2", activebackground="#4338ca",
-        activeforeground="white",
-        command=submit_login
-    ).pack(fill="x", padx=30, ipady=8)
-
-    win.bind("<Return>", lambda event: submit_login())
-    entry_user.focus_set()
-
-
-def open_signup_window():
-    win = tk.Toplevel(root)
-    win.title("Create Account")
-    win.geometry("350x320")
-    win.config(bg="#f8fafc")
-    win.resizable(False, False)
-    win.grab_set()
-
-    f_title = font.Font(family="Segoe UI", size=14, weight="bold")
-    f_ui = font.Font(family="Segoe UI", size=10)
-
-    tk.Label(
-        win, text="Create Account", font=f_title,
-        bg="#f8fafc", fg="#0f172a"
-    ).pack(pady=(25, 15))
-
-    tk.Label(
-        win, text="Username", font=f_ui,
-        bg="#f8fafc", fg="#334155"
-    ).pack(anchor="w", padx=30)
-
-    entry_user = tk.Entry(
-        win, font=f_ui, bg="white", fg="#334155",
-        highlightbackground="#cbd5e1",
-        highlightthickness=1, bd=0
-    )
-    entry_user.pack(fill="x", padx=30, pady=(5, 10), ipady=5)
-
-    tk.Label(
-        win, text="Password", font=f_ui,
-        bg="#f8fafc", fg="#334155"
-    ).pack(anchor="w", padx=30)
-
-    entry_pass = tk.Entry(
-        win, font=f_ui, show="*", bg="white", fg="#334155",
-        highlightbackground="#cbd5e1",
-        highlightthickness=1, bd=0
-    )
-    entry_pass.pack(fill="x", padx=30, pady=(5, 20), ipady=5)
-
-    def submit_signup():
-        success, message = auth.register(
-            entry_user.get(),
-            entry_pass.get()
-        )
-
-        if success:
+        if ok:
             win.destroy()
+            update_account_ui()
+            refresh_dogs()
+
             messagebox.showinfo(
-                "Create Account", message, parent=root
+                "Create Account" if register else "Log In",
+                msg, parent=root
             )
         else:
             messagebox.showerror(
-                "Create Account", message, parent=win
+                "Create Account" if register else "Log In",
+                msg, parent=win
             )
 
-    tk.Button(
-        win, text="Create Account", font=f_ui,
-        bg="#4f46e5", fg="white", bd=0,
-        cursor="hand2", activebackground="#4338ca",
-        activeforeground="white",
-        command=submit_signup
-    ).pack(fill="x", padx=30, ipady=8)
+    button(
+        win, "Create Account" if register else "Log In",
+        submit
+    ).pack(fill="x", padx=35, ipady=8)
 
-    win.bind("<Return>", lambda event: submit_signup())
-    entry_user.focus_set()
+    win.bind("<Return>", lambda event: submit())
+    entries["user"].focus_set()
 
 
-login_btn.config(command=open_login_window)
-signup_btn.config(command=open_signup_window)
+login_btn.config(command=lambda: auth_window(False))
+signup_btn.config(command=lambda: auth_window(True))
 
 
 # ==========================================
-# UVITANI
+# MAIN AREA + HERO
 # ==========================================
 
-welcome_frame = tk.Frame(main_container, bg="#f8fafc")
-welcome_frame.pack(fill="x", pady=(0, 30))
+main = tk.Frame(root, bg=BG)
+main.pack(fill="both", expand=True, padx=35, pady=(20, 15))
+
+hero = tk.Frame(main, bg=PRIMARY_DARK)
+hero.pack(fill="x", pady=(0, 18))
+
+hero_inner = tk.Frame(hero, bg=PRIMARY_DARK)
+hero_inner.pack(fill="x", padx=28, pady=22)
+
+hero_text = tk.Frame(hero_inner, bg=PRIMARY_DARK)
+hero_text.pack(side="left")
 
 tk.Label(
-    welcome_frame,
-    text="CAUKY MNAUKY",
-    font=font_title,
-    bg="#f8fafc",
-    fg="#0f172a"
+    hero_text, text="Animals looking for a home",
+    font=font_title, bg=PRIMARY_DARK, fg="white"
 ).pack(anchor="w")
 
 tk.Label(
-    welcome_frame,
-    text="tU TO MAS" " hej neco to je",
-    font=font_sub,
-    bg="#f8fafc",
-    fg="#64748b"
+    hero_text, text="Find your new best friend. 🐕 🐈",
+    font=font_ui, bg=PRIMARY_DARK, fg="#c7d2fe"
 ).pack(anchor="w", pady=(4, 0))
 
-
-# ==========================================
-# KARTICKY
-# ==========================================
-
-cards_label = tk.Label(
-    main_container,
-    text="Cum se",
-    font=font_card_title,
-    bg="#f8fafc",
-    fg="#334155"
+add_dog_btn = button(
+    hero_inner, "+  Add Animal", lambda: None,
+    bg="white", fg=PRIMARY_DARK, padx=18, pady=10
 )
-cards_label.pack(anchor="w", pady=(0, 12))
 
-cards_container = tk.Frame(main_container, bg="#f8fafc")
-cards_container.pack(fill="both", expand=True)
+# Tlačítko se zobrazí až po přihlášení.
 
-for i in range(3):
-    card = tk.Frame(
-        cards_container,
-        bg="white",
-        highlightbackground="#e2e8f0",
-        highlightthickness=1
+
+# ==========================================
+# FILTERS
+# ==========================================
+
+filter_type = tk.StringVar(value="All")
+filter_gender = tk.StringVar(value="All")
+filter_breed = tk.StringVar(value="All")
+filter_health = tk.StringVar(value="All")
+age_min = tk.StringVar()
+age_max = tk.StringVar()
+
+filter_header = tk.Frame(main, bg=BG)
+filter_header.pack(fill="x", pady=(0, 10))
+
+filter_panel = card_frame(main)
+
+filters_visible = False
+
+
+def toggle_filters():
+    global filters_visible
+
+    if filters_visible:
+        filter_panel.pack_forget()
+        filter_btn.config(text="⚙  Filters  ▼")
+        filters_visible = False
+    else:
+        filter_panel.pack(fill="x", pady=(0, 12), after=filter_header)
+        filter_btn.config(text="⚙  Filters  ▲")
+        filters_visible = True
+
+
+filter_btn = button(
+    filter_header, "⚙  Filters  ▼", toggle_filters,
+    bg=WHITE, fg=DARK, padx=15, pady=7
+)
+filter_btn.config(
+    highlightthickness=1, highlightbackground=BORDER
+)
+filter_btn.pack(side="left")
+
+
+def add_filter(parent, label, variable, values, width=12):
+    frame = tk.Frame(parent, bg=WHITE)
+    frame.pack(side="left", padx=8, pady=12)
+
+    tk.Label(
+        frame, text=label,
+        font=font_sub, bg=WHITE, fg=MUTED
+    ).pack(anchor="w")
+
+    box = dropdown(frame, variable, values)
+    box.configure(width=width)
+    box.pack(pady=(3, 0))
+    box.bind("<<ComboboxSelected>>", lambda event: apply_filters())
+
+    return box
+
+
+add_filter(
+    filter_panel, "Type", filter_type,
+    ["All", "Dog", "Cat", "Other"]
+)
+
+add_filter(
+    filter_panel, "Gender", filter_gender,
+    ["All", "Male", "Female"]
+)
+
+breed_filter = add_filter(
+    filter_panel, "Breed", filter_breed,
+    ["All"], width=14
+)
+
+add_filter(
+    filter_panel, "Health status", filter_health,
+    ["All", "Healthy", "Under treatment", "Special care"],
+    width=18
+)
+
+age_frame = tk.Frame(filter_panel, bg=WHITE)
+age_frame.pack(side="left", padx=8, pady=12)
+
+tk.Label(
+    age_frame, text="Age range",
+    font=font_sub, bg=WHITE, fg=MUTED
+).pack(anchor="w")
+
+age_inputs = tk.Frame(age_frame, bg=WHITE)
+age_inputs.pack(pady=(3, 0))
+
+min_entry = styled_entry(age_inputs, textvariable=age_min, width=5)
+min_entry.pack(side="left", ipady=5)
+
+tk.Label(
+    age_inputs, text="  –  ",
+    bg=WHITE, fg=MUTED, font=font_ui
+).pack(side="left")
+
+max_entry = styled_entry(age_inputs, textvariable=age_max, width=5)
+max_entry.pack(side="left", ipady=5)
+
+min_entry.bind("<KeyRelease>", lambda event: apply_filters())
+max_entry.bind("<KeyRelease>", lambda event: apply_filters())
+
+
+# ==========================================
+# ANIMAL CARDS AREA
+# ==========================================
+
+list_header = tk.Frame(main, bg=BG)
+list_header.pack(fill="x", pady=(0, 8))
+
+tk.Label(
+    list_header, text="Our animals",
+    font=font_heading, bg=BG, fg=DARK
+).pack(side="left")
+
+count_label = tk.Label(
+    list_header, text="",
+    font=font_sub, bg=BG, fg=MUTED
+)
+count_label.pack(side="left", padx=(10, 0), pady=(3, 0))
+
+scroll_frame = tk.Frame(main, bg=BG)
+scroll_frame.pack(fill="both", expand=True)
+
+canvas = tk.Canvas(scroll_frame, bg=BG, highlightthickness=0)
+
+scrollbar = ttk.Scrollbar(
+    scroll_frame, orient="vertical", command=canvas.yview,
+    style="Modern.Vertical.TScrollbar"
+)
+
+canvas.configure(yscrollcommand=scrollbar.set)
+scrollbar.pack(side="right", fill="y")
+canvas.pack(side="left", fill="both", expand=True)
+
+cards = tk.Frame(canvas, bg=BG)
+
+canvas_window = canvas.create_window(
+    (0, 0), window=cards, anchor="nw"
+)
+
+cards.bind(
+    "<Configure>",
+    lambda event: canvas.configure(scrollregion=canvas.bbox("all"))
+)
+
+current_animals = []
+current_cols = 3
+MAX_COLS = 4
+MIN_CARD_WIDTH = 290
+
+
+def on_canvas_resize(event):
+    global current_cols
+
+    canvas.itemconfig(canvas_window, width=event.width)
+
+    cols = max(1, min(MAX_COLS, event.width // MIN_CARD_WIDTH))
+
+    if cols != current_cols:
+        current_cols = cols
+        display_dogs(current_animals, reset_scroll=False)
+
+
+canvas.bind("<Configure>", on_canvas_resize)
+
+
+# ==========================================
+# SCROLLING - MOUSE + TOUCHPAD
+# ==========================================
+
+def global_mousewheel(event):
+    widget = root.winfo_containing(event.x_root, event.y_root)
+
+    if widget is None:
+        return
+
+    current = widget
+    target_canvas = None
+
+    while current is not None:
+        if current == canvas:
+            target_canvas = canvas
+            break
+
+        if current in form_canvases:
+            target_canvas = current
+            break
+
+        current = getattr(current, "master", None)
+
+    if target_canvas is None:
+        return
+
+    event_num = getattr(event, "num", None)
+
+    if event_num == 4:
+        target_canvas.yview_scroll(-1, "units")
+        return
+
+    if event_num == 5:
+        target_canvas.yview_scroll(1, "units")
+        return
+
+    delta = getattr(event, "delta", 0)
+
+    if delta == 0:
+        return
+
+    if abs(delta) >= 120:
+        movement = -delta / 120 * 3
+    else:
+        movement = -delta / 3
+
+    scroll_amounts[target_canvas] = (
+        scroll_amounts.get(target_canvas, 0) + movement
     )
-    card.grid(
-        row=0,
-        column=i,
-        padx=(0 if i == 0 else 15, 0),
-        sticky="nsew"
+
+    amount = int(scroll_amounts[target_canvas])
+
+    if amount:
+        target_canvas.yview_scroll(amount, "units")
+        scroll_amounts[target_canvas] -= amount
+
+
+root.bind_all("<MouseWheel>", global_mousewheel)
+root.bind_all("<Button-4>", global_mousewheel)
+root.bind_all("<Button-5>", global_mousewheel)
+
+
+# ==========================================
+# LOAD PHOTOS
+# ==========================================
+
+def load_photo(path, label, max_size=(320, 220), kind=None):
+    emoji = TYPE_EMOJI.get(kind or "Unknown", "🐾")
+
+    if not path:
+        label.config(
+            image="", text=f"{emoji}\nNo photo",
+            font=font_ui, compound="center",
+            bg=PHOTO_BG, fg=SOFT
+        )
+        label.image = None
+        return
+
+    if not Path(path).exists():
+        label.config(
+            image="", text="Photo not found",
+            font=font_ui, bg=PHOTO_BG, fg=SOFT
+        )
+        label.image = None
+        return
+
+    try:
+        from PIL import Image, ImageTk
+
+        img = Image.open(path)
+        img.thumbnail(max_size, Image.Resampling.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+
+    except ImportError:
+        try:
+            photo = tk.PhotoImage(file=path)
+        except Exception:
+            label.config(
+                image="", text="Install Pillow for this photo format",
+                font=font_ui, bg=PHOTO_BG, fg=MUTED
+            )
+            label.image = None
+            return
+
+    except Exception:
+        label.config(
+            image="", text="Unable to load photo",
+            font=font_ui, bg=PHOTO_BG, fg=MUTED
+        )
+        label.image = None
+        return
+
+    label.config(
+        image=photo,
+        text="",
+        bg=PHOTO_BG,
+        compound="center"
+    )
+    label.image = photo
+
+
+# ==========================================
+# ANIMAL DETAIL WINDOW
+# ==========================================
+
+def open_animal_details(dog):
+    win = tk.Toplevel(root)
+    win.title(f"{dog.get('name', 'Animal')} - Details")
+    center_window(win, 560, 720)
+    win.configure(bg=BG)
+    win.resizable(True, True)
+    win.transient(root)
+    win.grab_set()
+
+    content = tk.Frame(win, bg=BG)
+    content.pack(fill="both", expand=True, padx=25, pady=20)
+
+    tk.Label(
+        content,
+        text=dog.get("name", "Unknown animal"),
+        font=font_title, bg=BG, fg=DARK
+    ).pack(anchor="w", pady=(0, 8))
+
+    # Badges
+    badges = tk.Frame(content, bg=BG)
+    badges.pack(anchor="w", pady=(0, 14))
+
+    health = dog.get("health_status") or "Unknown"
+    health_bg, health_fg = HEALTH_COLORS.get(
+        health, HEALTH_COLORS["Unknown"]
+    )
+
+    dog_type = dog.get("type") or "Unknown"
+
+    badge(
+        badges, f"{TYPE_EMOJI.get(dog_type, '🐾')}  {dog_type.upper()}",
+        "#e0e7ff", "#3730a3"
+    ).pack(side="left", padx=(0, 6))
+
+    badge(
+        badges, health.upper(), health_bg, health_fg
+    ).pack(side="left")
+
+    photo_frame = tk.Frame(
+        content, bg=PHOTO_BG, height=230
+    )
+    photo_frame.pack(fill="x", pady=(0, 16))
+    photo_frame.pack_propagate(False)
+
+    photo = tk.Label(
+        photo_frame, text="No photo",
+        font=font_ui, bg=PHOTO_BG, fg=SOFT
+    )
+    photo.pack(fill="both", expand=True)
+
+    load_photo(dog.get("image_path"), photo, kind=dog_type)
+
+    details = card_frame(content)
+    details.pack(fill="both", expand=True)
+
+    def detail_row(label, value, last=False):
+        row = tk.Frame(details, bg=WHITE)
+        row.pack(fill="x", padx=18, pady=(10, 0))
+
+        tk.Label(
+            row, text=label,
+            font=font_ui, bg=WHITE, fg=MUTED,
+            width=14, anchor="w"
+        ).pack(side="left", anchor="n")
+
+        tk.Label(
+            row, text=str(value),
+            font=font_ui_bold, bg=WHITE, fg=DARK,
+            justify="left", wraplength=320, anchor="w"
+        ).pack(side="left", fill="x", expand=True)
+
+        if not last:
+            tk.Frame(details, bg="#f1f5f9", height=1).pack(
+                fill="x", padx=18, pady=(10, 0)
+            )
+
+    if dog.get("age") is not None:
+        age_text = f"{dog['age']} {dog.get('age_unit') or 'Years'}"
+    else:
+        age_text = "Unknown"
+
+    detail_row("Type", dog.get("type") or "Unknown")
+    detail_row("Gender", dog.get("gender") or "Unknown")
+    detail_row("Breed", dog.get("breed") or "Unknown")
+    detail_row("Age", age_text)
+    detail_row("Health status", dog.get("health_status") or "Unknown",
+               last=True)
+
+    tk.Label(
+        details, text="About",
+        font=font_card, bg=WHITE, fg=DARK
+    ).pack(anchor="w", padx=18, pady=(18, 4))
+
+    tk.Label(
+        details,
+        text=dog.get("description") or "No description yet.",
+        font=font_ui, bg=WHITE, fg="#475569",
+        justify="left", wraplength=450
+    ).pack(fill="x", padx=18, pady=(0, 18))
+
+    button(
+        content, "Close", win.destroy,
+        bg=BORDER, fg=DARK
+    ).pack(fill="x", pady=(14, 0), ipady=7)
+
+
+# ==========================================
+# ADD / EDIT ANIMAL FORM
+# ==========================================
+
+def open_dog_form(dog=None):
+    if not is_logged_in():
+        messagebox.showwarning(
+            "Log In Required",
+            "You must log in to add or edit animals.",
+            parent=root
+        )
+        return
+
+    editing = dog is not None
+
+    win = tk.Toplevel(root)
+    win.title("Edit Animal" if editing else "Add Animal")
+    center_window(win, 470, 700)
+
+    win.configure(bg=BG)
+    win.resizable(False, False)
+    win.transient(root)
+    win.grab_set()
+
+    tk.Label(
+        win,
+        text="Edit Animal" if editing else "Add Animal",
+        font=font_heading,
+        bg=BG, fg=DARK
+    ).pack(pady=(18, 8))
+
+    # SCROLLABLE FORM
+
+    area = tk.Frame(win, bg=BG)
+    area.pack(fill="both", expand=True)
+
+    form_canvas = tk.Canvas(
+        area, bg=BG, highlightthickness=0
+    )
+
+    form_scroll = ttk.Scrollbar(
+        area, orient="vertical", command=form_canvas.yview,
+        style="Modern.Vertical.TScrollbar"
+    )
+
+    form_canvas.configure(yscrollcommand=form_scroll.set)
+    form_scroll.pack(side="right", fill="y")
+    form_canvas.pack(side="left", fill="both", expand=True)
+
+    form_canvases.append(form_canvas)
+
+    form_wrapper = tk.Frame(form_canvas, bg=BG)
+
+    form_id = form_canvas.create_window(
+        (0, 0), window=form_wrapper, anchor="nw"
+    )
+
+    form = tk.Frame(form_wrapper, bg=BG)
+    form.pack(fill="both", expand=True, padx=30, pady=10)
+
+    def update_form_scroll(event=None):
+        form_canvas.configure(
+            scrollregion=form_canvas.bbox("all")
+        )
+
+    def resize_form(event):
+        form_canvas.itemconfig(form_id, width=event.width)
+        form_canvas.after_idle(update_form_scroll)
+
+    form.bind("<Configure>", update_form_scroll)
+    form_wrapper.bind("<Configure>", update_form_scroll)
+    form_canvas.bind("<Configure>", resize_form)
+
+    def remove_form_canvas(event):
+        if event.widget == win:
+            if form_canvas in form_canvases:
+                form_canvases.remove(form_canvas)
+
+            scroll_amounts.pop(form_canvas, None)
+
+    win.bind("<Destroy>", remove_form_canvas)
+
+    # PHOTO
+
+    selected_image = dog.get("image_path") if editing else None
+
+    photo_frame = tk.Frame(
+        form, bg=PHOTO_BG, height=200
+    )
+    photo_frame.pack(fill="x", pady=(0, 8))
+    photo_frame.pack_propagate(False)
+
+    photo = tk.Label(
+        photo_frame,
+        text="📷\nNo photo selected",
+        bg=PHOTO_BG,
+        fg=SOFT,
+        font=font_ui
+    )
+    photo.pack(fill="both", expand=True)
+
+    if selected_image:
+        load_photo(selected_image, photo, (380, 200))
+
+    image_text = tk.Label(
+        form,
+        text=selected_image or "No photo selected",
+        font=font_sub, bg=BG, fg=MUTED,
+        wraplength=380
+    )
+    image_text.pack(fill="x", pady=(0, 6))
+
+    def choose_photo():
+        nonlocal selected_image
+
+        path = filedialog.askopenfilename(
+            parent=win,
+            title="Choose Animal Photo",
+            filetypes=[
+                ("Image files", "*.png *.gif *.jpg *.jpeg *.bmp"),
+                ("All files", "*.*")
+            ]
+        )
+
+        if path:
+            selected_image = path
+            image_text.config(text=path)
+            load_photo(path, photo, (380, 200))
+            form_canvas.after_idle(update_form_scroll)
+
+    button(
+        form, "📁  Choose Photo", choose_photo,
+        bg=WHITE, fg=DARK
+    ).pack(fill="x", pady=(0, 14), ipady=2)
+
+    # INPUT FIELDS
+
+    def field(label, value=""):
+        tk.Label(
+            form, text=label,
+            font=font_ui, bg=BG, fg=TEXT
+        ).pack(anchor="w")
+
+        entry = styled_entry(form)
+        entry.pack(fill="x", ipady=7, pady=(4, 12))
+
+        if value is not None:
+            entry.insert(0, value)
+
+        return entry
+
+    def choice_field(label, values, selected):
+        tk.Label(
+            form, text=label,
+            font=font_ui, bg=BG, fg=TEXT
+        ).pack(anchor="w")
+
+        variable = tk.StringVar(value=selected)
+
+        box = dropdown(form, variable, values)
+        box.pack(fill="x", pady=(4, 12), ipady=3)
+
+        return variable
+
+    name = field(
+        "Name *",
+        dog.get("name", "") if editing else ""
+    )
+
+    animal_type = choice_field(
+        "Type",
+        ["Unknown", "Dog", "Cat", "Other"],
+        (dog.get("type") or "Unknown") if editing else "Unknown"
+    )
+
+    gender = choice_field(
+        "Gender",
+        ["Male", "Female", "Unknown"],
+        (dog.get("gender") or "Unknown") if editing else "Unknown"
+    )
+
+    breed = field(
+        "Breed",
+        dog.get("breed", "") if editing else ""
+    )
+
+    # AGE - NUMBER + UNIT
+
+    tk.Label(
+        form, text="Age",
+        font=font_ui, bg=BG, fg=TEXT
+    ).pack(anchor="w")
+
+    age_row = tk.Frame(form, bg=BG)
+    age_row.pack(fill="x", pady=(4, 12))
+
+    age = styled_entry(age_row)
+    age.pack(side="left", fill="x", expand=True, ipady=7)
+
+    if editing and dog.get("age") is not None:
+        age.insert(0, str(dog["age"]))
+
+    age_unit = tk.StringVar(
+        value=(dog.get("age_unit") or "Years") if editing else "Years"
+    )
+
+    age_unit_box = ttk.Combobox(
+        age_row,
+        textvariable=age_unit,
+        values=["Days", "Months", "Years"],
+        state="readonly",
+        font=font_ui,
+        width=10
+    )
+    age_unit_box.pack(side="left", padx=(8, 0), ipady=3)
+
+    health_status = choice_field(
+        "Health status",
+        ["Healthy", "Under treatment", "Special care", "Unknown"],
+        (dog.get("health_status") or "Unknown")
+        if editing else "Unknown"
     )
 
     tk.Label(
-        card,
-        text=f"Empty Card {i+1}\n(To prijde shhhh)",
-        font=font_sub,
-        bg="white",
-        fg="#94a3b8",
-        justify="center"
-    ).pack(expand=True, fill="both", pady=50)
+        form, text="Description",
+        font=font_ui, bg=BG, fg=TEXT
+    ).pack(anchor="w")
 
-for i in range(3):
-    cards_container.columnconfigure(i, weight=1)
+    desc = tk.Text(
+        form, height=4, font=font_ui, bd=0, relief="flat",
+        bg=WHITE, fg=TEXT, insertbackground=TEXT,
+        highlightthickness=1,
+        highlightbackground=BORDER,
+        highlightcolor=PRIMARY,
+        wrap="word", padx=6, pady=6
+    )
+    desc.pack(fill="x", pady=(4, 14))
 
-cards_container.rowconfigure(0, weight=1)
+    if editing:
+        desc.insert("1.0", dog.get("description") or "")
+
+    # SAVE
+
+    def save():
+        if not is_logged_in():
+            messagebox.showwarning(
+                "Log In Required",
+                "You must log in to save animal profiles.",
+                parent=win
+            )
+            win.destroy()
+            return
+
+        n = name.get().strip()
+        b = breed.get().strip()
+        age_text = age.get().strip()
+        d = desc.get("1.0", "end").strip()
+
+        if not n:
+            messagebox.showerror(
+                "Error", "Animal name is required.", parent=win
+            )
+            return
+
+        if age_text:
+            try:
+                a = int(age_text)
+
+                if a < 0:
+                    raise ValueError
+
+            except ValueError:
+                messagebox.showerror(
+                    "Error",
+                    "Age must be a non-negative whole number.",
+                    parent=win
+                )
+                return
+        else:
+            a = None
+
+        try:
+            if editing:
+                success = auth.edit_dog(
+                    dog["id"],
+                    n,
+                    animal_type.get(),
+                    gender.get(),
+                    b,
+                    a,
+                    age_unit.get(),
+                    health_status.get(),
+                    d,
+                    selected_image
+                )
+
+                if not success:
+                    messagebox.showerror(
+                        "Error",
+                        "Animal could not be updated.",
+                        parent=win
+                    )
+                    return
+
+                msg = "Animal profile updated successfully!"
+
+            else:
+                auth.add_dog(
+                    n,
+                    animal_type.get(),
+                    gender.get(),
+                    b,
+                    a,
+                    age_unit.get(),
+                    health_status.get(),
+                    d,
+                    selected_image
+                )
+
+                msg = "Animal added successfully!"
+
+            win.destroy()
+            refresh_dogs()
+
+            messagebox.showinfo(
+                "Success", msg, parent=root
+            )
+
+        except Exception as err:
+            messagebox.showerror(
+                "Error", str(err), parent=win
+            )
+
+    button(
+        form,
+        "Save Changes" if editing else "Add Animal",
+        save
+    ).pack(fill="x", ipady=8, pady=(0, 15))
 
 
-# Spusteni aplikace
+# ==========================================
+# DELETE ANIMAL
+# ==========================================
+
+def delete_dog(dog):
+    if not is_logged_in():
+        messagebox.showwarning(
+            "Log In Required",
+            "You must log in to delete animals.",
+            parent=root
+        )
+        return
+
+    confirm = messagebox.askyesno(
+        "Delete Animal",
+        f"Are you sure you want to delete {dog['name']}?",
+        parent=root
+    )
+
+    if not confirm:
+        return
+
+    if auth.delete_dog(dog["id"]):
+        refresh_dogs()
+        messagebox.showinfo(
+            "Delete Animal",
+            f"{dog['name']} was deleted.",
+            parent=root
+        )
+    else:
+        messagebox.showerror(
+            "Error", "Animal could not be deleted.", parent=root
+        )
+
+
+# ==========================================
+# ANIMAL CARDS
+# ==========================================
+
+def bind_card_hover(card):
+    """Highlight the card border while the mouse is over it."""
+
+    def on_enter(event):
+        card.config(highlightbackground=PRIMARY)
+
+    def on_leave(event):
+        x, y = card.winfo_pointerxy()
+        widget = card.winfo_containing(x, y)
+
+        while widget is not None:
+            if widget == card:
+                return
+            widget = getattr(widget, "master", None)
+
+        card.config(highlightbackground=BORDER)
+
+    def bind_all_children(widget):
+        widget.bind("<Enter>", on_enter, add="+")
+        widget.bind("<Leave>", on_leave, add="+")
+
+        for child in widget.winfo_children():
+            bind_all_children(child)
+
+    bind_all_children(card)
+
+
+def create_card(dog, row, col):
+    card = tk.Frame(
+        cards, bg=WHITE,
+        highlightbackground=BORDER,
+        highlightthickness=2
+    )
+
+    card.grid(
+        row=row, column=col,
+        padx=10, pady=10, sticky="nsew"
+    )
+
+    img_frame = tk.Frame(
+        card, bg=PHOTO_BG, height=190
+    )
+    img_frame.pack(fill="x", padx=8, pady=(8, 0))
+    img_frame.pack_propagate(False)
+
+    photo = tk.Label(
+        img_frame, text="No photo",
+        font=font_sub, bg=PHOTO_BG, fg=SOFT
+    )
+    photo.pack(fill="both", expand=True)
+
+    load_photo(
+        dog.get("image_path"), photo, (300, 190),
+        kind=dog.get("type") or "Unknown"
+    )
+
+    info = tk.Frame(card, bg=WHITE)
+    info.pack(fill="both", expand=True, padx=14, pady=(12, 14))
+
+    # Pouze jméno na kartě
+    tk.Label(
+        info,
+        text=dog.get("name", "Unknown animal"),
+        font=font_card, bg=WHITE, fg=DARK, anchor="w"
+    ).pack(fill="x")
+
+    actions = tk.Frame(info, bg=WHITE)
+    actions.pack(fill="x", pady=(12, 0))
+
+    button(
+        actions, "Details",
+        lambda d=dog: open_animal_details(d),
+        bg=PRIMARY, fg="white"
+    ).pack(
+        side="left", fill="x", expand=True,
+        padx=(0, 5), ipady=3
+    )
+
+    if is_logged_in():
+        button(
+            actions, "Edit",
+            lambda d=dog: open_dog_form(d),
+            bg=BORDER, fg=TEXT
+        ).pack(
+            side="left", fill="x", expand=True,
+            padx=5, ipady=3
+        )
+
+        button(
+            actions, "Delete",
+            lambda d=dog: delete_dog(d),
+            bg="#fee2e2", fg="#b91c1c"
+        ).pack(
+            side="left", fill="x", expand=True,
+            padx=(5, 0), ipady=3
+        )
+
+    bind_card_hover(card)
+
+
+# ==========================================
+# FILTERING AND SEARCH
+# ==========================================
+
+def apply_filters():
+    animals = auth.get_dogs()
+
+    search_text = search_entry.get().strip().lower()
+
+    if search_text == PLACEHOLDER.lower():
+        search_text = ""
+
+    if search_text:
+        animals = [
+            animal for animal in animals
+            if any(
+                search_text in str(animal.get(key) or "").lower()
+                for key in (
+                    "name", "type", "gender", "breed",
+                    "health_status", "description"
+                )
+            )
+        ]
+
+    if filter_type.get() != "All":
+        animals = [
+            animal for animal in animals
+            if (animal.get("type") or "Unknown") == filter_type.get()
+        ]
+
+    if filter_gender.get() != "All":
+        animals = [
+            animal for animal in animals
+            if (animal.get("gender") or "Unknown") == filter_gender.get()
+        ]
+
+    if filter_breed.get() != "All":
+        animals = [
+            animal for animal in animals
+            if (animal.get("breed") or "").lower()
+            == filter_breed.get().lower()
+        ]
+
+    if filter_health.get() != "All":
+        animals = [
+            animal for animal in animals
+            if (animal.get("health_status") or "Unknown")
+            == filter_health.get()
+        ]
+
+    minimum = age_min.get().strip()
+    maximum = age_max.get().strip()
+
+    if minimum.isdigit():
+        animals = [
+            animal for animal in animals
+            if animal.get("age") is not None
+            and animal["age"] >= int(minimum)
+        ]
+
+    if maximum.isdigit():
+        animals = [
+            animal for animal in animals
+            if animal.get("age") is not None
+            and animal["age"] <= int(maximum)
+        ]
+
+    display_dogs(animals)
+
+
+def search_dogs():
+    apply_filters()
+
+
+def clear_filters():
+    filter_type.set("All")
+    filter_gender.set("All")
+    filter_breed.set("All")
+    filter_health.set("All")
+    age_min.set("")
+    age_max.set("")
+
+    search_entry.delete(0, "end")
+    search_entry.insert(0, PLACEHOLDER)
+    search_entry.config(fg=SOFT)
+
+    apply_filters()
+
+
+search_btn = button(
+    search_frame, "🔍", search_dogs,
+    bg="#f8fafc", fg=MUTED, padx=8, pady=2
+)
+search_btn.pack(side="right", padx=8)
+
+search_entry.bind("<Return>", lambda event: search_dogs())
+search_entry.bind("<KeyRelease>", lambda event: apply_filters())
+
+clear_btn = button(
+    filter_panel, "Clear",
+    clear_filters, bg=BORDER, fg=DARK, padx=14, pady=6
+)
+clear_btn.pack(side="left", padx=10, pady=(19, 0))
+
+
+# ==========================================
+# DISPLAY ANIMALS
+# ==========================================
+
+def display_dogs(animals, reset_scroll=True):
+    global current_animals
+
+    current_animals = animals
+
+    for widget in cards.winfo_children():
+        widget.destroy()
+
+    total = len(animals)
+    count_label.config(
+        text=f"{total} animal{'s' if total != 1 else ''}"
+    )
+
+    if not animals:
+        empty = tk.Frame(cards, bg=BG)
+        empty.grid(
+            row=0, column=0, columnspan=current_cols, pady=50
+        )
+
+        tk.Label(
+            empty, text="🐾", font=font_emoji, bg=BG, fg=SOFT
+        ).pack()
+
+        tk.Label(
+            empty, text="No animals found.",
+            font=font_ui_bold, bg=BG, fg=MUTED
+        ).pack(pady=(6, 0))
+
+        tk.Label(
+            empty, text="Try changing your search or filters.",
+            font=font_sub, bg=BG, fg=SOFT
+        ).pack()
+
+    else:
+        for i, animal in enumerate(animals):
+            create_card(animal, i // current_cols, i % current_cols)
+
+    for col in range(MAX_COLS):
+        if col < current_cols:
+            cards.columnconfigure(col, weight=1, uniform="cards")
+        else:
+            cards.columnconfigure(col, weight=0, uniform="")
+
+    if reset_scroll:
+        canvas.yview_moveto(0)
+
+
+def refresh_dogs():
+    animals = auth.get_dogs()
+
+    breeds = sorted({
+        animal.get("breed").strip()
+        for animal in animals
+        if animal.get("breed") and animal.get("breed").strip()
+    }, key=str.lower)
+
+    current_breed = filter_breed.get()
+    breed_filter["values"] = ["All"] + breeds
+
+    if current_breed not in ["All"] + breeds:
+        filter_breed.set("All")
+
+    apply_filters()
+
+
+# ==========================================
+# START
+# ==========================================
+
+add_dog_btn.config(command=open_dog_form)
+
+update_account_ui()
+refresh_dogs()
+
 root.mainloop()
