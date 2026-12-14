@@ -1,21 +1,106 @@
 import tkinter as tk
 from tkinter import font, messagebox, filedialog, ttk
 from pathlib import Path
+from datetime import date
+import shutil
+import secrets
 from fungovani import Fungovani
+
+# slozka pro nahrane fotky
+PHOTOS_DIR = Path(__file__).resolve().parent / "photos"
+PHOTOS_DIR.mkdir(exist_ok=True)
+
+
+def save_photo_copy(source_path):
+    """Ulozi kopii fotky do photos/ s nahodnym nazvem."""
+    if not source_path:
+        return None
+
+    src = Path(source_path)
+    if not src.exists() or not src.is_file():
+        return source_path
+
+    # uz je v photos slozce
+    try:
+        if src.resolve().parent == PHOTOS_DIR.resolve():
+            return str(src)
+    except Exception:
+        pass
+
+    ext = src.suffix.lower() or ".jpg"
+    if ext not in (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"):
+        ext = ".jpg"
+
+    name = secrets.token_hex(12) + ext
+    dest = PHOTOS_DIR / name
+
+    try:
+        shutil.copy2(src, dest)
+        return str(dest)
+    except Exception:
+        return source_path
+
 
 # TEMA
 
-BG = "#f1f5f9"          # POZADI
-WHITE = "#ffffff"
-PRIMARY = "#6366f1"     # FIALKA
-PRIMARY_DARK = "#4f46e5"
-DARK = "#0f172a"
-TEXT = "#334155"
-MUTED = "#64748b"
-SOFT = "#94a3b8"
-BORDER = "#e2e8f0"
-PHOTO_BG = "#e8ecf4"
-DANGER = "#dc2626"
+THEMES = {
+    "light": {
+        "BG": "#f1f5f9",
+        "WHITE": "#ffffff",
+        "PRIMARY": "#6366f1",
+        "PRIMARY_DARK": "#4f46e5",
+        "DARK": "#0f172a",
+        "TEXT": "#334155",
+        "MUTED": "#64748b",
+        "SOFT": "#94a3b8",
+        "BORDER": "#e2e8f0",
+        "PHOTO_BG": "#e8ecf4",
+        "DANGER": "#dc2626",
+        "SIDEBAR_BG": "#0f172a",
+        "SIDEBAR_ACTIVE": "#312e81",
+        "SIDEBAR_HOVER": "#1e293b",
+        "HERO_SUB": "#c7d2fe",
+        "SEARCH_BG": "#f8fafc",
+    },
+    "dark": {
+        "BG": "#0b1220",
+        "WHITE": "#151c2c",
+        "PRIMARY": "#a5b4fc",
+        "PRIMARY_DARK": "#c4b5fd",
+        "DARK": "#f8fafc",
+        "TEXT": "#f1f5f9",
+        "MUTED": "#cbd5e1",
+        "SOFT": "#94a3b8",
+        "BORDER": "#2a3548",
+        "PHOTO_BG": "#1e293b",
+        "DANGER": "#fca5a5",
+        "SIDEBAR_BG": "#020617",
+        "SIDEBAR_ACTIVE": "#4c1d95",
+        "SIDEBAR_HOVER": "#1e1b4b",
+        "HERO_SUB": "#ddd6fe",
+        "SEARCH_BG": "#1e293b",
+    },
+}
+
+
+current_theme = "light"
+
+BG = THEMES["light"]["BG"]
+WHITE = THEMES["light"]["WHITE"]
+PRIMARY = THEMES["light"]["PRIMARY"]
+PRIMARY_DARK = THEMES["light"]["PRIMARY_DARK"]
+DARK = THEMES["light"]["DARK"]
+TEXT = THEMES["light"]["TEXT"]
+MUTED = THEMES["light"]["MUTED"]
+SOFT = THEMES["light"]["SOFT"]
+BORDER = THEMES["light"]["BORDER"]
+PHOTO_BG = THEMES["light"]["PHOTO_BG"]
+DANGER = THEMES["light"]["DANGER"]
+SIDEBAR_BG = THEMES["light"]["SIDEBAR_BG"]
+SIDEBAR_ACTIVE = THEMES["light"]["SIDEBAR_ACTIVE"]
+SIDEBAR_HOVER = THEMES["light"]["SIDEBAR_HOVER"]
+HERO_SUB = THEMES["light"]["HERO_SUB"]
+SEARCH_BG = THEMES["light"]["SEARCH_BG"]
 
 # NEJAKE BARVICKY A JMENA
 BLUE = PRIMARY_DARK
@@ -27,17 +112,35 @@ HEALTH_COLORS = {
     "Unknown": ("#e2e8f0", "#475569"),
 }
 
+ADOPTION_COLORS = {
+    "Waiting": ("#e0e7ff", "#3730a3"),
+    "Waitlist": ("#fef3c7", "#92400e"),
+    "In Progress": ("#dbeafe", "#1e40af"),
+    "Completed": ("#dcfce7", "#166534"),
+    "Rejected": ("#fee2e2", "#991b1b"),
+}
+
 TYPE_EMOJI = {"Dog": "🐶", "Cat": "🐱", "Other": "🐾", "Unknown": "🐾"}
+
+NAV_ITEMS = [
+    ("dashboard", "📊", "Dashboard"),
+    ("animals", "🐾", "Animals"),
+    ("adoptions", "🏠", "Adoptions"),
+    ("veterinary", "🩺", "Veterinary Records"),
+    ("statistics", "📈", "Statistics"),
+    ("settings", "⚙", "Settings"),
+]
+
 
 root = tk.Tk()
 root.title("Paws Home - Dashboard")
 
-W, H = 1100, 760
+W, H = 1280, 800
 root.geometry(
     f"{W}x{H}+{(root.winfo_screenwidth()-W)//2}+"
     f"{(root.winfo_screenheight()-H)//2}"
 )
-root.minsize(760, 520)
+root.minsize(980, 600)
 root.configure(bg=BG)
 root.resizable(True, True)
 
@@ -50,9 +153,16 @@ font_ui = font.Font(family="Segoe UI", size=10)
 font_ui_bold = font.Font(family="Segoe UI", size=10, weight="bold")
 font_card = font.Font(family="Segoe UI", size=12, weight="bold")
 font_emoji = font.Font(family="Segoe UI Emoji", size=34)
+font_nav = font.Font(family="Segoe UI", size=11)
+font_nav_bold = font.Font(family="Segoe UI", size=11, weight="bold")
 
 form_canvases = []
 scroll_amounts = {}
+photo_cache = {}
+nav_buttons = {}
+page_frames = {}
+current_page_name = "dashboard"
+chart_widgets = []
 
 # STYLING
 
@@ -264,27 +374,154 @@ class ModernScrollbar(tk.Canvas):
         self._draw()
 
 
-def is_logged_in():
-    return auth.prihlaseny_uzivatel is not None
+def center_window(win, width, height):
+    x = (win.winfo_screenwidth() - width) // 2
+    y = (win.winfo_screenheight() - height) // 2
+    win.geometry(f"{width}x{height}+{x}+{y}")
+
+
+def apply_theme(name):
+    """Prepne light/dark – nastavi paletu a znovu obarvi hlavni layout."""
+    global current_theme, BG, WHITE, PRIMARY, PRIMARY_DARK, DARK
+    global TEXT, MUTED, SOFT, BORDER, PHOTO_BG, DANGER
+    global SIDEBAR_BG, SIDEBAR_ACTIVE, SIDEBAR_HOVER, HERO_SUB, SEARCH_BG, BLUE
+
+    if name not in THEMES:
+        return
+
+    new = THEMES[name]
+    current_theme = name
+
+    BG = new["BG"]
+    WHITE = new["WHITE"]
+    PRIMARY = new["PRIMARY"]
+    PRIMARY_DARK = new["PRIMARY_DARK"]
+    DARK = new["DARK"]
+    TEXT = new["TEXT"]
+    MUTED = new["MUTED"]
+    SOFT = new["SOFT"]
+    BORDER = new["BORDER"]
+    PHOTO_BG = new["PHOTO_BG"]
+    DANGER = new["DANGER"]
+    SIDEBAR_BG = new["SIDEBAR_BG"]
+    SIDEBAR_ACTIVE = new["SIDEBAR_ACTIVE"]
+    SIDEBAR_HOVER = new["SIDEBAR_HOVER"]
+    HERO_SUB = new["HERO_SUB"]
+    SEARCH_BG = new["SEARCH_BG"]
+    BLUE = PRIMARY_DARK
+
+    # hlavni layout – vzdy primo z palety
+    try:
+        root.configure(bg=BG)
+        shell.configure(bg=BG)
+        content_wrap.configure(bg=BG)
+        pages_host.configure(bg=BG)
+        header.configure(bg=WHITE)
+        header_inner.configure(bg=WHITE)
+        auth_frame.configure(bg=WHITE)
+
+        for key, frame in page_frames.items():
+            frame.configure(bg=BG)
+
+        sidebar.configure(bg=SIDEBAR_BG)
+        nav_frame.configure(bg=SIDEBAR_BG)
+        for child in sidebar.winfo_children():
+            try:
+                if isinstance(child, (tk.Label, tk.Frame)):
+                    child.configure(bg=SIDEBAR_BG)
+                    if isinstance(child, tk.Label):
+                        child.configure(fg="white")
+            except tk.TclError:
+                pass
+
+        set_nav_active(current_page_name)
+    except Exception:
+        pass
+
+    try:
+        login_btn.configure(
+            bg=WHITE, fg=PRIMARY_DARK,
+            activebackground=WHITE, activeforeground=PRIMARY_DARK
+        )
+        signup_btn.configure(
+            bg=PRIMARY,
+            fg="white" if name == "light" else "#0f172a",
+            activebackground=PRIMARY
+        )
+        username_btn.configure(
+            bg="#eef2ff" if name == "light" else "#2e1065",
+            fg=PRIMARY_DARK,
+            activebackground="#eef2ff" if name == "light" else "#2e1065",
+            activeforeground=PRIMARY_DARK,
+        )
+        notif_btn.configure(
+            bg="#eef2ff" if name == "light" else "#2e1065",
+            fg=PRIMARY_DARK,
+        )
+    except Exception:
+        pass
+
+    try:
+        style.configure(
+            "TCombobox",
+            fieldbackground=WHITE, background=WHITE,
+            foreground=TEXT, bordercolor=BORDER,
+            lightcolor=WHITE, darkcolor=WHITE,
+            arrowcolor=MUTED
+        )
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", WHITE)],
+            foreground=[("readonly", TEXT)],
+            bordercolor=[("focus", PRIMARY)],
+            arrowcolor=[("hover", PRIMARY)]
+        )
+    except Exception:
+        pass
+
+    if current_page_name == "animals":
+        refresh_dogs()
+    elif current_page_name == "adoptions":
+        refresh_adoptions()
+    elif current_page_name == "statistics":
+        refresh_statistics()
+    elif current_page_name == "dashboard":
+        refresh_dashboard()
+    elif current_page_name == "settings":
+        refresh_settings()
+    elif current_page_name == "veterinary":
+        refresh_veterinary()
+
 
 
 def update_account_ui():
-    if is_logged_in():
+    if auth.is_logged_in():
         login_btn.pack_forget()
         signup_btn.pack_forget()
 
+        role_tag = ""
+        if auth.is_admin():
+            role_tag = " · Admin"
+        elif auth.is_viewer():
+            role_tag = " · Viewer"
+
         username_btn.config(
-            text="👤  " + auth.prihlaseny_uzivatel["username"]
+            text="👤  " + auth.username + role_tag
         )
 
         if not username_btn.winfo_manager():
             username_btn.pack(side="left")
 
-        if not add_dog_btn.winfo_manager():
-            add_dog_btn.pack(side="right")
+        if auth.can_manage_animals():
+            if not add_dog_btn.winfo_manager():
+                add_dog_btn.pack(side="right")
+        else:
+            add_dog_btn.pack_forget()
 
+        update_notif_badge()
     else:
         username_btn.pack_forget()
+        notif_btn.pack_forget()
 
         if not login_btn.winfo_manager():
             login_btn.pack(side="left", padx=(0, 8))
@@ -295,10 +532,20 @@ def update_account_ui():
         add_dog_btn.pack_forget()
 
 
-def center_window(win, width, height):
-    x = (win.winfo_screenwidth() - width) // 2
-    y = (win.winfo_screenheight() - height) // 2
-    win.geometry(f"{width}x{height}+{x}+{y}")
+def update_notif_badge():
+    if not auth.is_admin():
+        notif_btn.pack_forget()
+        return
+
+    count = auth.pending_count()
+    if count > 0:
+        notif_btn.config(text=f"🔔  {count}")
+        if not notif_btn.winfo_manager():
+            notif_btn.pack(side="left", padx=(0, 8))
+    else:
+        notif_btn.config(text="🔔")
+        if not notif_btn.winfo_manager():
+            notif_btn.pack(side="left", padx=(0, 8))
 
 
 # PROSLO TOOO
@@ -306,31 +553,130 @@ def center_window(win, width, height):
 def login_success(username):
     update_account_ui()
     refresh_dogs()
+    if current_page_name == "adoptions":
+        refresh_adoptions()
+    if current_page_name == "statistics":
+        refresh_statistics()
+    if current_page_name == "dashboard":
+        refresh_dashboard()
+    if auth.is_admin() and auth.pending_count() > 0:
+        messagebox.showinfo(
+            "Pending Applications",
+            f"You have {auth.pending_count()} pending adoption application(s).",
+            parent=root
+        )
 
 
 auth = Fungovani(on_login_success=login_success)
 
 
-# HEADER
+# LAYOUT: SIDEBAR + MAIN
 
-header = tk.Frame(root, bg=WHITE)
-header.pack(fill="x")
+shell = tk.Frame(root, bg=BG)
+shell.pack(fill="both", expand=True)
 
-tk.Frame(root, bg=BORDER, height=1).pack(fill="x")
-
-header_inner = tk.Frame(header, bg=WHITE)
-header_inner.pack(fill="x", padx=35, pady=14)
+sidebar = tk.Frame(shell, bg=SIDEBAR_BG, width=220)
+sidebar.pack(side="left", fill="y")
+sidebar.pack_propagate(False)
 
 tk.Label(
-    header_inner, text="🐾 Paws Home",
-    font=font_brand, bg=WHITE, fg=PRIMARY_DARK
-).pack(side="left", padx=(0, 25))
+    sidebar, text="🐾  Paws Home",
+    font=font_brand, bg=SIDEBAR_BG, fg="white"
+).pack(anchor="w", padx=20, pady=(22, 18))
 
+nav_frame = tk.Frame(sidebar, bg=SIDEBAR_BG)
+nav_frame.pack(fill="x", padx=10)
+
+
+def set_nav_active(name):
+    for key, btn in nav_buttons.items():
+        if key == name:
+            btn.config(bg=SIDEBAR_ACTIVE, fg="white", font=font_nav_bold)
+        else:
+            btn.config(bg=SIDEBAR_BG, fg="#cbd5e1", font=font_nav)
+
+
+def show_page(name):
+    global current_page_name
+    current_page_name = name
+    set_nav_active(name)
+
+    for key, frame in page_frames.items():
+        frame.pack_forget()
+
+    page_frames[name].pack(fill="both", expand=True)
+
+    if name == "animals":
+        refresh_dogs()
+    elif name == "adoptions":
+        refresh_adoptions()
+    elif name == "statistics":
+        refresh_statistics()
+    elif name == "dashboard":
+        refresh_dashboard()
+    elif name == "settings":
+        refresh_settings()
+    elif name == "veterinary":
+        refresh_veterinary()
+
+
+
+
+def make_nav_btn(key, icon, label):
+    btn = tk.Button(
+        nav_frame,
+        text=f"  {icon}   {label}",
+        font=font_nav,
+        bg=SIDEBAR_BG, fg="#cbd5e1",
+        relief="flat", bd=0, anchor="w",
+        cursor="hand2", padx=12, pady=11,
+        activebackground=SIDEBAR_HOVER,
+        activeforeground="white",
+        command=lambda k=key: show_page(k)
+    )
+    btn.pack(fill="x", pady=2)
+
+    def on_enter(e, b=btn, k=key):
+        if current_page_name != k:
+            b.config(bg=SIDEBAR_HOVER)
+
+    def on_leave(e, b=btn, k=key):
+        if current_page_name != k:
+            b.config(bg=SIDEBAR_BG)
+
+    btn.bind("<Enter>", on_enter)
+    btn.bind("<Leave>", on_leave)
+    nav_buttons[key] = btn
+
+
+for key, icon, label in NAV_ITEMS:
+    make_nav_btn(key, icon, label)
+
+
+# CONTENT AREA
+
+content_wrap = tk.Frame(shell, bg=BG)
+content_wrap.pack(side="left", fill="both", expand=True)
+
+# HEADER
+
+header = tk.Frame(content_wrap, bg=WHITE)
+header.pack(fill="x")
+
+tk.Frame(content_wrap, bg=BORDER, height=1).pack(fill="x")
+
+header_inner = tk.Frame(header, bg=WHITE)
+header_inner.pack(fill="x", padx=28, pady=12)
 
 # UCET BUTTONY
 
 auth_frame = tk.Frame(header_inner, bg=WHITE)
 auth_frame.pack(side="right")
+
+notif_btn = button(
+    auth_frame, "🔔", lambda: open_pending_list(),
+    bg="#eef2ff", fg=PRIMARY_DARK, padx=12, pady=8
+)
 
 login_btn = button(
     auth_frame, "Log In", lambda: None,
@@ -350,56 +696,17 @@ username_btn = button(
 )
 
 
-# VYHLEDAVANI
-
-search_frame = tk.Frame(
-    header_inner, bg="#f8fafc",
-    highlightbackground=BORDER,
-    highlightthickness=1
-)
-search_frame.pack(side="left", fill="x", expand=True, padx=(0, 20))
-
-search_entry = tk.Entry(
-    search_frame, font=font_ui,
-    bg="#f8fafc", fg=SOFT, bd=0, relief="flat",
-    insertbackground=TEXT
-)
-search_entry.pack(side="left", fill="both", expand=True, padx=12, ipady=8)
-
-PLACEHOLDER = "Search for an animal..."
-search_entry.insert(0, PLACEHOLDER)
-
-
-def focus_in(event):
-    search_frame.config(highlightbackground=PRIMARY)
-
-    if search_entry.get() == PLACEHOLDER:
-        search_entry.delete(0, "end")
-        search_entry.config(fg=TEXT)
-
-
-def focus_out(event):
-    search_frame.config(highlightbackground=BORDER)
-
-    if not search_entry.get().strip():
-        search_entry.delete(0, "end")
-        search_entry.insert(0, PLACEHOLDER)
-        search_entry.config(fg=SOFT)
-
-
-search_entry.bind("<FocusIn>", focus_in)
-search_entry.bind("<FocusOut>", focus_out)
-
+# VYHLEDAVANI (jen na Animals – přesunuto do animals page)
 
 # UCET MENU
 
 def open_account_menu():
-    if not is_logged_in():
+    if not auth.is_logged_in():
         return
 
     menu = tk.Toplevel(root)
     menu.title("Account")
-    center_window(menu, 300, 240)
+    center_window(menu, 300, 260)
     menu.configure(bg=BG)
     menu.resizable(False, False)
     menu.transient(root)
@@ -414,9 +721,10 @@ def open_account_menu():
         font=font_sub, bg=BG, fg=MUTED
     ).pack(pady=(4, 0))
 
+    role_txt = auth.role or "user"
     tk.Label(
         menu,
-        text=auth.prihlaseny_uzivatel["username"],
+        text=f"{auth.username} ({role_txt})",
         font=font_heading, bg=BG, fg=DARK
     ).pack(pady=(0, 14))
 
@@ -425,6 +733,8 @@ def open_account_menu():
         menu.destroy()
         update_account_ui()
         refresh_dogs()
+        if current_page_name == "adoptions":
+            refresh_adoptions()
 
     def delete_account():
         confirm = messagebox.askyesno(
@@ -442,24 +752,20 @@ def open_account_menu():
             menu.destroy()
             update_account_ui()
             refresh_dogs()
-
-            messagebox.showinfo(
-                "Delete Account", msg, parent=root
-            )
+            messagebox.showinfo("Delete Account", msg, parent=root)
         else:
-            messagebox.showerror(
-                "Delete Account", msg, parent=menu
-            )
+            messagebox.showerror("Delete Account", msg, parent=menu)
 
     button(
         menu, "Log Out", logout,
         bg=BORDER, fg=DARK
     ).pack(fill="x", padx=30, pady=(0, 8), ipady=4)
 
-    button(
-        menu, "Delete Account", delete_account,
-        bg="#fee2e2", fg="#b91c1c"
-    ).pack(fill="x", padx=30, pady=(0, 12), ipady=4)
+    if not auth.is_admin():
+        button(
+            menu, "Delete Account", delete_account,
+            bg="#fee2e2", fg="#b91c1c"
+        ).pack(fill="x", padx=30, pady=(0, 12), ipady=4)
 
 
 # LOGIN A ZALOZENI
@@ -467,7 +773,7 @@ def open_account_menu():
 def auth_window(register=False):
     win = tk.Toplevel(root)
     win.title("Create Account" if register else "Log In")
-    center_window(win, 380, 400)
+    center_window(win, 380, 440 if register else 400)
     win.configure(bg=BG)
     win.resizable(False, False)
     win.transient(root)
@@ -504,15 +810,26 @@ def auth_window(register=False):
         entry = styled_entry(win, show=show)
         entry.pack(
             fill="x", padx=35,
-            pady=(5, 12 if key == "user" else 22), ipady=7
+            pady=(5, 12 if key == "user" else 8), ipady=7
         )
         entries[key] = entry
+
+    role_var = tk.StringVar(value="user")
+    if register:
+        tk.Label(
+            win, text="Account type", font=font_ui, bg=BG, fg=TEXT
+        ).pack(anchor="w", padx=35)
+        role_box = dropdown(
+            win, role_var, ["user", "viewer"]
+        )
+        role_box.pack(fill="x", padx=35, pady=(5, 18), ipady=3)
 
     def submit():
         if register:
             ok, msg = auth.register(
                 entries["user"].get(),
-                entries["pass"].get()
+                entries["pass"].get(),
+                role_var.get()
             )
         else:
             ok, msg = auth.login(
@@ -522,13 +839,10 @@ def auth_window(register=False):
 
         if ok:
             win.destroy()
-            update_account_ui()
-            refresh_dogs()
-
-            messagebox.showinfo(
-                "Create Account" if register else "Log In",
-                msg, parent=root
-            )
+            if register:
+                messagebox.showinfo("Create Account", msg, parent=root)
+            else:
+                messagebox.showinfo("Log In", msg, parent=root)
         else:
             messagebox.showerror(
                 "Create Account" if register else "Log In",
@@ -538,7 +852,7 @@ def auth_window(register=False):
     button(
         win, "Create Account" if register else "Log In",
         submit
-    ).pack(fill="x", padx=35, ipady=8)
+    ).pack(fill="x", padx=35, ipady=8, pady=(8, 0))
 
     win.bind("<Return>", lambda event: submit())
     entries["user"].focus_set()
@@ -548,16 +862,97 @@ login_btn.config(command=lambda: auth_window(False))
 signup_btn.config(command=lambda: auth_window(True))
 
 
-# HLAVNI CAST
+# PAGE CONTAINERS
 
-main = tk.Frame(root, bg=BG)
-main.pack(fill="both", expand=True, padx=35, pady=(20, 15))
+pages_host = tk.Frame(content_wrap, bg=BG)
+pages_host.pack(fill="both", expand=True)
+
+for key, _, _ in NAV_ITEMS:
+    page_frames[key] = tk.Frame(pages_host, bg=BG)
+
+
+# ========== DASHBOARD ==========
+
+dash = page_frames["dashboard"]
+
+dash_scroll_frame = tk.Frame(dash, bg=BG)
+dash_scroll_frame.pack(fill="both", expand=True, padx=28, pady=20)
+
+dash_hero = tk.Frame(dash_scroll_frame, bg=PRIMARY_DARK)
+dash_hero.pack(fill="x", pady=(0, 18))
+
+dash_hero_inner = tk.Frame(dash_hero, bg=PRIMARY_DARK)
+dash_hero_inner.pack(fill="x", padx=28, pady=22)
+
+tk.Label(
+    dash_hero_inner, text="Welcome to Paws Home",
+    font=font_title, bg=PRIMARY_DARK, fg="white"
+).pack(anchor="w")
+
+tk.Label(
+    dash_hero_inner, text="Manage animals, adoptions and shelter statistics.",
+    font=font_ui, bg=PRIMARY_DARK, fg="#c7d2fe"
+).pack(anchor="w", pady=(4, 0))
+
+dash_cards = tk.Frame(dash_scroll_frame, bg=BG)
+dash_cards.pack(fill="x", pady=(0, 16))
+
+dash_stat_labels = {}
+
+
+def make_stat_card(parent, title, key, accent):
+    f = card_frame(parent)
+    f.pack(side="left", fill="x", expand=True, padx=(0, 10))
+    inner = tk.Frame(f, bg=WHITE)
+    inner.pack(fill="both", expand=True, padx=18, pady=16)
+    tk.Label(inner, text=title, font=font_sub, bg=WHITE, fg=MUTED).pack(anchor="w")
+    lbl = tk.Label(inner, text="0", font=font_title, bg=WHITE, fg=accent)
+    lbl.pack(anchor="w", pady=(4, 0))
+    dash_stat_labels[key] = lbl
+
+
+make_stat_card(dash_cards, "Total Animals", "total", PRIMARY_DARK)
+make_stat_card(dash_cards, "Available", "available", "#166534")
+make_stat_card(dash_cards, "Adopted", "adopted", "#1e40af")
+make_stat_card(dash_cards, "Under Treatment", "under_treatment", "#92400e")
+
+dash_quick = card_frame(dash_scroll_frame)
+dash_quick.pack(fill="x")
+
+dq = tk.Frame(dash_quick, bg=WHITE)
+dq.pack(fill="x", padx=20, pady=16)
+
+tk.Label(
+    dq, text="Quick actions", font=font_heading, bg=WHITE, fg=DARK
+).pack(anchor="w", pady=(0, 10))
+
+qa_row = tk.Frame(dq, bg=WHITE)
+qa_row.pack(fill="x")
+
+button(qa_row, "View Animals", lambda: show_page("animals")).pack(side="left", padx=(0, 8))
+button(qa_row, "Adoptions", lambda: show_page("adoptions"), bg=BORDER, fg=DARK).pack(side="left", padx=(0, 8))
+button(qa_row, "Statistics", lambda: show_page("statistics"), bg=BORDER, fg=DARK).pack(side="left")
+
+
+def refresh_dashboard():
+    stats = auth.get_statistics()
+    for key, lbl in dash_stat_labels.items():
+        lbl.config(text=str(stats.get(key, 0)))
+    update_notif_badge()
+
+
+# ========== ANIMALS PAGE ==========
+
+animals_page = page_frames["animals"]
+
+main = tk.Frame(animals_page, bg=BG)
+main.pack(fill="both", expand=True, padx=28, pady=(16, 12))
 
 hero = tk.Frame(main, bg=PRIMARY_DARK)
-hero.pack(fill="x", pady=(0, 18))
+hero.pack(fill="x", pady=(0, 14))
 
 hero_inner = tk.Frame(hero, bg=PRIMARY_DARK)
-hero_inner.pack(fill="x", padx=28, pady=22)
+hero_inner.pack(fill="x", padx=28, pady=18)
 
 hero_text = tk.Frame(hero_inner, bg=PRIMARY_DARK)
 hero_text.pack(side="left")
@@ -577,8 +972,45 @@ add_dog_btn = button(
     bg="white", fg=PRIMARY_DARK, padx=18, pady=10
 )
 
-# ZACATEK ADMINISTRACE
+# search v animals header
+search_row = tk.Frame(main, bg=BG)
+search_row.pack(fill="x", pady=(0, 10))
 
+search_frame = tk.Frame(
+    search_row, bg="#f8fafc",
+    highlightbackground=BORDER,
+    highlightthickness=1
+)
+search_frame.pack(side="left", fill="x", expand=True)
+
+search_entry = tk.Entry(
+    search_frame, font=font_ui,
+    bg="#f8fafc", fg=SOFT, bd=0, relief="flat",
+    insertbackground=TEXT
+)
+search_entry.pack(side="left", fill="both", expand=True, padx=12, ipady=8)
+
+PLACEHOLDER = "Search for an animal..."
+search_entry.insert(0, PLACEHOLDER)
+
+
+def focus_in(event):
+    search_frame.config(highlightbackground=PRIMARY)
+    if search_entry.get() == PLACEHOLDER:
+        search_entry.delete(0, "end")
+        search_entry.config(fg=TEXT)
+
+
+def focus_out(event):
+    search_frame.config(highlightbackground=BORDER)
+    if not search_entry.get().strip():
+        search_entry.delete(0, "end")
+        search_entry.insert(0, PLACEHOLDER)
+        search_entry.config(fg=SOFT)
+
+
+search_entry.bind("<FocusIn>", focus_in)
+search_entry.bind("<FocusOut>", focus_out)
 
 # FILTRY
 
@@ -590,7 +1022,7 @@ age_min = tk.StringVar()
 age_max = tk.StringVar()
 
 filter_header = tk.Frame(main, bg=BG)
-filter_header.pack(fill="x", pady=(0, 10))
+filter_header.pack(fill="x", pady=(0, 8))
 
 filter_panel = card_frame(main)
 
@@ -605,7 +1037,7 @@ def toggle_filters():
         filter_btn.config(text="⚙  Filters  ▼")
         filters_visible = False
     else:
-        filter_panel.pack(fill="x", pady=(0, 12), after=filter_header)
+        filter_panel.pack(fill="x", pady=(0, 10), after=filter_header)
         filter_btn.config(text="⚙  Filters  ▲")
         filters_visible = True
 
@@ -687,7 +1119,7 @@ max_entry.bind("<KeyRelease>", lambda event: apply_filters())
 # KARTY
 
 list_header = tk.Frame(main, bg=BG)
-list_header.pack(fill="x", pady=(0, 8))
+list_header.pack(fill="x", pady=(0, 6))
 
 tk.Label(
     list_header, text="Our animals",
@@ -702,7 +1134,7 @@ count_label.pack(side="left", padx=(10, 0), pady=(3, 0))
 
 # STRANKOVANI IG MOC NEFACHZA
 pager_frame = tk.Frame(main, bg=BG)
-pager_frame.pack(side="bottom", fill="x", pady=(8, 0))
+pager_frame.pack(side="bottom", fill="x", pady=(6, 0))
 
 scroll_frame = tk.Frame(main, bg=BG)
 scroll_frame.pack(fill="both", expand=True)
@@ -766,6 +1198,10 @@ def global_mousewheel(event):
             break
 
         if current in form_canvases:
+            target_canvas = current
+            break
+
+        if hasattr(current, "_is_page_canvas"):
             target_canvas = current
             break
 
@@ -835,9 +1271,19 @@ def load_photo(path, label, max_size=(320, 220), kind=None):
     try:
         from PIL import Image, ImageTk
 
-        img = Image.open(path)
-        img.thumbnail(max_size, Image.Resampling.LANCZOS)
-        photo = ImageTk.PhotoImage(img)
+        # fotky se cachuji, aby se pri kazdem filtrovani nenacitaly z disku
+        key = (path, max_size, Path(path).stat().st_mtime)
+        photo = photo_cache.get(key)
+
+        if photo is None:
+            img = Image.open(path)
+            img.thumbnail(max_size, Image.Resampling.LANCZOS)
+            photo = ImageTk.PhotoImage(img)
+
+            if len(photo_cache) > 200:
+                photo_cache.clear()
+
+            photo_cache[key] = photo
 
     except ImportError:
         try:
@@ -866,6 +1312,7 @@ def load_photo(path, label, max_size=(320, 220), kind=None):
     )
     label.image = photo
 
+
 # DETAIL
 
 def open_animal_details(dog):
@@ -877,17 +1324,50 @@ def open_animal_details(dog):
     win.transient(root)
     win.grab_set()
 
-    content = tk.Frame(win, bg=BG)
-    content.pack(fill="both", expand=True, padx=25, pady=20)
+    # SCROLL DETAIL
+    outer = tk.Frame(win, bg=BG)
+    outer.pack(fill="both", expand=True)
+
+    detail_canvas = tk.Canvas(outer, bg=BG, highlightthickness=0, bd=0)
+    detail_scroll = ModernScrollbar(outer, command=detail_canvas.yview, width=12)
+    detail_scroll.pack(side="right", fill="y")
+    detail_canvas.pack(side="left", fill="both", expand=True)
+    detail_canvas.configure(yscrollcommand=detail_scroll.set)
+
+    form_canvases.append(detail_canvas)
+
+    content = tk.Frame(detail_canvas, bg=BG)
+    content_id = detail_canvas.create_window((0, 0), window=content, anchor="nw")
+
+    def update_detail_scroll(event=None):
+        detail_canvas.configure(scrollregion=detail_canvas.bbox("all"))
+
+    def resize_detail(event):
+        detail_canvas.itemconfig(content_id, width=event.width)
+        detail_canvas.after_idle(update_detail_scroll)
+
+    content.bind("<Configure>", update_detail_scroll)
+    detail_canvas.bind("<Configure>", resize_detail)
+
+    def remove_detail_canvas(event):
+        if event.widget == win:
+            if detail_canvas in form_canvases:
+                form_canvases.remove(detail_canvas)
+            scroll_amounts.pop(detail_canvas, None)
+
+    win.bind("<Destroy>", remove_detail_canvas)
+
+    pad = tk.Frame(content, bg=BG)
+    pad.pack(fill="both", expand=True, padx=25, pady=20)
 
     tk.Label(
-        content,
+        pad,
         text=dog.get("name", "Unknown animal"),
         font=font_title, bg=BG, fg=DARK
     ).pack(anchor="w", pady=(0, 8))
 
     # Badges
-    badges = tk.Frame(content, bg=BG)
+    badges = tk.Frame(pad, bg=BG)
     badges.pack(anchor="w", pady=(0, 14))
 
     health = dog.get("health_status") or "Unknown"
@@ -896,6 +1376,8 @@ def open_animal_details(dog):
     )
 
     dog_type = dog.get("type") or "Unknown"
+    adop = dog.get("adoption_status") or "Waiting"
+    adop_bg, adop_fg = ADOPTION_COLORS.get(adop, ADOPTION_COLORS["Waiting"])
 
     badge(
         badges, f"{TYPE_EMOJI.get(dog_type, '🐾')}  {dog_type.upper()}",
@@ -904,10 +1386,14 @@ def open_animal_details(dog):
 
     badge(
         badges, health.upper(), health_bg, health_fg
+    ).pack(side="left", padx=(0, 6))
+
+    badge(
+        badges, adop.upper(), adop_bg, adop_fg
     ).pack(side="left")
 
     photo_frame = tk.Frame(
-        content, bg=PHOTO_BG, height=230
+        pad, bg=PHOTO_BG, height=230
     )
     photo_frame.pack(fill="x", pady=(0, 16))
     photo_frame.pack_propagate(False)
@@ -920,7 +1406,7 @@ def open_animal_details(dog):
 
     load_photo(dog.get("image_path"), photo, kind=dog_type)
 
-    details = card_frame(content)
+    details = card_frame(pad)
     details.pack(fill="both", expand=True)
 
     def detail_row(label, value, last=False):
@@ -930,13 +1416,13 @@ def open_animal_details(dog):
         tk.Label(
             row, text=label,
             font=font_ui, bg=WHITE, fg=MUTED,
-            width=14, anchor="w"
+            width=16, anchor="w"
         ).pack(side="left", anchor="n")
 
         tk.Label(
             row, text=str(value),
             font=font_ui_bold, bg=WHITE, fg=DARK,
-            justify="left", wraplength=320, anchor="w"
+            justify="left", wraplength=300, anchor="w"
         ).pack(side="left", fill="x", expand=True)
 
         if not last:
@@ -944,17 +1430,14 @@ def open_animal_details(dog):
                 fill="x", padx=18, pady=(10, 0)
             )
 
-    if dog.get("age") is not None:
-        age_text = f"{dog['age']} {dog.get('age_unit') or 'Years'}"
-    else:
-        age_text = "Unknown"
-
     detail_row("Type", dog.get("type") or "Unknown")
     detail_row("Gender", dog.get("gender") or "Unknown")
     detail_row("Breed", dog.get("breed") or "Unknown")
-    detail_row("Age", age_text)
-    detail_row("Health status", dog.get("health_status") or "Unknown",
-               last=True)
+    detail_row("Age", auth.format_age(dog))
+    detail_row("Health status", dog.get("health_status") or "Unknown")
+    detail_row("Vaccination", dog.get("vaccination_status") or "Unknown")
+    detail_row("Adoption status", dog.get("adoption_status") or "Waiting")
+    detail_row("Arrival date", dog.get("arrival_date") or "Unknown", last=True)
 
     tk.Label(
         details, text="About",
@@ -969,17 +1452,21 @@ def open_animal_details(dog):
     ).pack(fill="x", padx=18, pady=(0, 18))
 
     button(
-        content, "Close", win.destroy,
+        pad, "Close", win.destroy,
         bg=BORDER, fg=DARK
     ).pack(fill="x", pady=(14, 0), ipady=7)
 
-# ADD / EDIT 
+    win.after(100, update_detail_scroll)
+
+
+
+# ADD / EDIT
 
 def open_dog_form(dog=None):
-    if not is_logged_in():
+    if not auth.can_manage_animals():
         messagebox.showwarning(
-            "Log In Required",
-            "You must log in to add or edit animals.",
+            "Permission Denied",
+            "Only administrator can add or edit animals.",
             parent=root
         )
         return
@@ -988,10 +1475,11 @@ def open_dog_form(dog=None):
 
     win = tk.Toplevel(root)
     win.title("Edit Animal" if editing else "Add Animal")
-    center_window(win, 470, 700)
+    center_window(win, 490, 760)
 
     win.configure(bg=BG)
-    win.resizable(False, False)
+    win.resizable(True, True)
+    win.minsize(420, 500)
     win.transient(root)
     win.grab_set()
 
@@ -1001,6 +1489,7 @@ def open_dog_form(dog=None):
         font=font_heading,
         bg=BG, fg=DARK
     ).pack(pady=(18, 8))
+
 
     # SCROLL FORMULAR
 
@@ -1082,7 +1571,7 @@ def open_dog_form(dog=None):
     selected_image = dog.get("image_path") if editing else None
 
     photo_frame = tk.Frame(
-        form, bg=PHOTO_BG, height=200
+        form, bg=PHOTO_BG, height=180
     )
     photo_frame.pack(fill="x", pady=(0, 8))
     photo_frame.pack_propagate(False)
@@ -1097,7 +1586,7 @@ def open_dog_form(dog=None):
     photo.pack(fill="both", expand=True)
 
     if selected_image:
-        load_photo(selected_image, photo, (380, 200))
+        load_photo(selected_image, photo, (380, 180))
 
     image_text = tk.Label(
         form,
@@ -1120,15 +1609,17 @@ def open_dog_form(dog=None):
         )
 
         if path:
-            selected_image = path
-            image_text.config(text=path)
-            load_photo(path, photo, (380, 200))
+            # kopie do photos/ s nahodnym nazvem
+            selected_image = save_photo_copy(path)
+            image_text.config(text=selected_image or path)
+            load_photo(selected_image, photo, (380, 180))
             form_canvas.after_idle(update_form_scroll)
+
 
     button(
         form, "📁  Choose Photo", choose_photo,
         bg=WHITE, fg=DARK
-    ).pack(fill="x", pady=(0, 14), ipady=2)
+    ).pack(fill="x", pady=(0, 12), ipady=2)
 
     # DOPLNOVACKA
 
@@ -1139,7 +1630,7 @@ def open_dog_form(dog=None):
         ).pack(anchor="w")
 
         entry = styled_entry(form)
-        entry.pack(fill="x", ipady=7, pady=(4, 12))
+        entry.pack(fill="x", ipady=7, pady=(4, 10))
 
         if value is not None:
             entry.insert(0, value)
@@ -1155,7 +1646,7 @@ def open_dog_form(dog=None):
         variable = tk.StringVar(value=selected)
 
         box = dropdown(form, variable, values)
-        box.pack(fill="x", pady=(4, 12), ipady=3)
+        box.pack(fill="x", pady=(4, 10), ipady=3)
 
         return variable
 
@@ -1189,7 +1680,7 @@ def open_dog_form(dog=None):
     ).pack(anchor="w")
 
     age_row = tk.Frame(form, bg=BG)
-    age_row.pack(fill="x", pady=(4, 12))
+    age_row.pack(fill="x", pady=(4, 10))
 
     age = styled_entry(age_row)
     age.pack(side="left", fill="x", expand=True, ipady=7)
@@ -1218,20 +1709,59 @@ def open_dog_form(dog=None):
         if editing else "Unknown"
     )
 
+    vaccination_status = choice_field(
+        "Vaccination status",
+        ["Vaccinated", "Not Vaccinated", "Partially Vaccinated"],
+        (dog.get("vaccination_status") or "Not Vaccinated")
+        if editing else "Not Vaccinated"
+    )
+
+    adoption_status = choice_field(
+        "Adoption status",
+        list(auth.ADOPTION_STATUSES),
+        (dog.get("adoption_status") or "Waiting")
+        if editing else "Waiting"
+    )
+
+    # Arrival date
+    tk.Label(
+        form, text="Arrival date (YYYY-MM-DD)",
+        font=font_ui, bg=BG, fg=TEXT
+    ).pack(anchor="w")
+
+    arrival_row = tk.Frame(form, bg=BG)
+    arrival_row.pack(fill="x", pady=(4, 10))
+
+    default_arrival = (
+        (dog.get("arrival_date") if editing else None)
+        or date.today().isoformat()
+    )
+    arrival_var = tk.StringVar(value=default_arrival)
+    arrival_entry = styled_entry(arrival_row, textvariable=arrival_var)
+    arrival_entry.pack(side="left", fill="x", expand=True, ipady=7)
+
+    def set_today():
+        arrival_var.set(date.today().isoformat())
+
+    button(
+        arrival_row, "Today", set_today,
+        bg=BORDER, fg=DARK, padx=10, pady=4
+    ).pack(side="left", padx=(8, 0))
+
     tk.Label(
         form, text="Description",
         font=font_ui, bg=BG, fg=TEXT
     ).pack(anchor="w")
 
     desc = tk.Text(
-        form, height=4, font=font_ui, bd=0, relief="flat",
+        form, height=3, font=font_ui, bd=0, relief="flat",
         bg=WHITE, fg=TEXT, insertbackground=TEXT,
         highlightthickness=1,
         highlightbackground=BORDER,
         highlightcolor=PRIMARY,
         wrap="word", padx=6, pady=6
     )
-    desc.pack(fill="x", pady=(4, 14))
+    desc.pack(fill="x", pady=(4, 12))
 
     if editing:
         desc.insert("1.0", dog.get("description") or "")
@@ -1239,94 +1769,45 @@ def open_dog_form(dog=None):
     # SAVE
 
     def save():
-        if not is_logged_in():
+        if not auth.can_manage_animals():
             messagebox.showwarning(
-                "Log In Required",
-                "You must log in to save animal profiles.",
+                "Permission Denied",
+                "Only administrator can save animal profiles.",
                 parent=win
             )
             win.destroy()
             return
 
-        n = name.get().strip()
-        b = breed.get().strip()
-        age_text = age.get().strip()
-        d = desc.get("1.0", "end").strip()
+        ok, msg = auth.save_animal(
+            dog["id"] if editing else None,
+            name.get(),
+            animal_type.get(),
+            gender.get(),
+            breed.get(),
+            age.get(),
+            age_unit.get(),
+            health_status.get(),
+            desc.get("1.0", "end"),
+            selected_image,
+            arrival_var.get().strip(),
+            adoption_status.get(),
+            vaccination_status.get(),
+        )
 
-        if not n:
-            messagebox.showerror(
-                "Error", "Animal name is required.", parent=win
-            )
+        if not ok:
+            messagebox.showerror("Error", msg, parent=win)
             return
 
-        if age_text:
-            try:
-                a = int(age_text)
+        win.destroy()
+        refresh_dogs()
+        if current_page_name == "adoptions":
+            refresh_adoptions()
+        if current_page_name == "statistics":
+            refresh_statistics()
+        if current_page_name == "dashboard":
+            refresh_dashboard()
 
-                if a < 0:
-                    raise ValueError
-
-            except ValueError:
-                messagebox.showerror(
-                    "Error",
-                    "Age must be a non-negative whole number.",
-                    parent=win
-                )
-                return
-        else:
-            a = None
-
-        try:
-            if editing:
-                success = auth.edit_dog(
-                    dog["id"],
-                    n,
-                    animal_type.get(),
-                    gender.get(),
-                    b,
-                    a,
-                    age_unit.get(),
-                    health_status.get(),
-                    d,
-                    selected_image
-                )
-
-                if not success:
-                    messagebox.showerror(
-                        "Error",
-                        "Animal could not be updated.",
-                        parent=win
-                    )
-                    return
-
-                msg = "Animal profile updated successfully!"
-
-            else:
-                auth.add_dog(
-                    n,
-                    animal_type.get(),
-                    gender.get(),
-                    b,
-                    a,
-                    age_unit.get(),
-                    health_status.get(),
-                    d,
-                    selected_image
-                )
-
-                msg = "Animal added successfully!"
-
-            win.destroy()
-            refresh_dogs()
-
-            messagebox.showinfo(
-                "Success", msg, parent=root
-            )
-
-        except Exception as err:
-            messagebox.showerror(
-                "Error", str(err), parent=win
-            )
+        messagebox.showinfo("Success", msg, parent=root)
 
     button(
         form,
@@ -1338,10 +1819,10 @@ def open_dog_form(dog=None):
 # MAZANI ZVIRAT
 
 def delete_dog(dog):
-    if not is_logged_in():
+    if not auth.can_manage_animals():
         messagebox.showwarning(
-            "Log In Required",
-            "You must log in to delete animals.",
+            "Permission Denied",
+            "Only administrator can delete animals.",
             parent=root
         )
         return
@@ -1357,6 +1838,12 @@ def delete_dog(dog):
 
     if auth.delete_dog(dog["id"]):
         refresh_dogs()
+        if current_page_name == "adoptions":
+            refresh_adoptions()
+        if current_page_name == "statistics":
+            refresh_statistics()
+        if current_page_name == "dashboard":
+            refresh_dashboard()
         messagebox.showinfo(
             "Delete Animal",
             f"{dog['name']} was deleted.",
@@ -1410,7 +1897,7 @@ def create_card(dog, row, col):
     )
 
     img_frame = tk.Frame(
-        card, bg=PHOTO_BG, height=190
+        card, bg=PHOTO_BG, height=180
     )
     img_frame.pack(fill="x", padx=8, pady=(8, 0))
     img_frame.pack_propagate(False)
@@ -1422,12 +1909,12 @@ def create_card(dog, row, col):
     photo.pack(fill="both", expand=True)
 
     load_photo(
-        dog.get("image_path"), photo, (300, 190),
+        dog.get("image_path"), photo, (300, 180),
         kind=dog.get("type") or "Unknown"
     )
 
     info = tk.Frame(card, bg=WHITE)
-    info.pack(fill="both", expand=True, padx=14, pady=(12, 14))
+    info.pack(fill="both", expand=True, padx=14, pady=(10, 12))
 
     # Pouze jméno na kartě
     tk.Label(
@@ -1436,8 +1923,15 @@ def create_card(dog, row, col):
         font=font_card, bg=WHITE, fg=DARK, anchor="w"
     ).pack(fill="x")
 
+    meta = tk.Frame(info, bg=WHITE)
+    meta.pack(fill="x", pady=(4, 0))
+
+    adop = dog.get("adoption_status") or "Waiting"
+    adop_bg, adop_fg = ADOPTION_COLORS.get(adop, ADOPTION_COLORS["Waiting"])
+    badge(meta, adop, adop_bg, adop_fg).pack(side="left")
+
     actions = tk.Frame(info, bg=WHITE)
-    actions.pack(fill="x", pady=(12, 0))
+    actions.pack(fill="x", pady=(10, 0))
 
     button(
         actions, "Details",
@@ -1448,7 +1942,7 @@ def create_card(dog, row, col):
         padx=(0, 5), ipady=3
     )
 
-    if is_logged_in():
+    if auth.can_manage_animals():
         button(
             actions, "Edit",
             lambda d=dog: open_dog_form(d),
@@ -1478,67 +1972,21 @@ def apply_filters(reset_page=True):
     if reset_page:
         current_page = 1
 
-    animals = auth.get_dogs()
+    search_text = search_entry.get().strip()
 
-    search_text = search_entry.get().strip().lower()
-
-    if search_text == PLACEHOLDER.lower():
+    if search_text.lower() == PLACEHOLDER.lower():
         search_text = ""
 
-    if search_text:
-        animals = [
-            animal for animal in animals
-            if any(
-                search_text in str(animal.get(key) or "").lower()
-                for key in (
-                    "name", "type", "gender", "breed",
-                    "health_status", "description"
-                )
-            )
-        ]
-
-    if filter_type.get() != "All":
-        animals = [
-            animal for animal in animals
-            if (animal.get("type") or "Unknown") == filter_type.get()
-        ]
-
-    if filter_gender.get() != "All":
-        animals = [
-            animal for animal in animals
-            if (animal.get("gender") or "Unknown") == filter_gender.get()
-        ]
-
-    if filter_breed.get() != "All":
-        animals = [
-            animal for animal in animals
-            if (animal.get("breed") or "").lower()
-            == filter_breed.get().lower()
-        ]
-
-    if filter_health.get() != "All":
-        animals = [
-            animal for animal in animals
-            if (animal.get("health_status") or "Unknown")
-            == filter_health.get()
-        ]
-
-    minimum = age_min.get().strip()
-    maximum = age_max.get().strip()
-
-    if minimum.isdigit():
-        animals = [
-            animal for animal in animals
-            if animal.get("age") is not None
-            and animal["age"] >= int(minimum)
-        ]
-
-    if maximum.isdigit():
-        animals = [
-            animal for animal in animals
-            if animal.get("age") is not None
-            and animal["age"] <= int(maximum)
-        ]
+    animals = auth.filter_animals(
+        auth.get_dogs(),
+        search=search_text,
+        animal_type=filter_type.get(),
+        gender=filter_gender.get(),
+        breed=filter_breed.get(),
+        health=filter_health.get(),
+        age_min=age_min.get(),
+        age_max=age_max.get()
+    )
 
     display_dogs(animals)
 
@@ -1587,29 +2035,6 @@ def go_to_page(page):
     display_dogs(current_animals)
 
 
-def page_numbers(current, total):
-    """Čísla stránek k zobrazení; None = tři tečky."""
-    pages = sorted(
-        p for p in {1, total, current - 1, current, current + 1}
-        if 1 <= p <= total
-    )
-
-    result = []
-
-    for p in pages:
-        if result:
-            gap = p - result[-1]
-
-            if gap == 2:
-                result.append(result[-1] + 1)
-            elif gap > 2:
-                result.append(None)
-
-        result.append(p)
-
-    return result
-
-
 def build_pager(total_pages):
     for widget in pager_frame.winfo_children():
         widget.destroy()
@@ -1640,7 +2065,7 @@ def build_pager(total_pages):
 
     nav_button("‹  Prev", current_page - 1, current_page > 1)
 
-    for p in page_numbers(current_page, total_pages):
+    for p in auth.page_numbers(current_page, total_pages):
         if p is None:
             tk.Label(
                 inner, text="…", font=font_ui_bold,
@@ -1680,11 +2105,10 @@ def display_dogs(animals, reset_scroll=True):
 
     total = len(animals)
     per_page = current_cols * ROWS_PER_PAGE
-    total_pages = max(1, -(-total // per_page))
-    current_page = max(1, min(current_page, total_pages))
 
-    start = (current_page - 1) * per_page
-    page_items = animals[start:start + per_page]
+    page_items, current_page, total_pages, start = auth.paginate(
+        animals, current_page, per_page
+    )
 
     if total > per_page:
         count_label.config(
@@ -1733,21 +2157,1029 @@ def display_dogs(animals, reset_scroll=True):
 
 
 def refresh_dogs():
-    animals = auth.get_dogs()
+    breeds = ["All"] + auth.get_breeds(auth.get_dogs(refresh=True))
 
-    breeds = sorted({
-        animal.get("breed").strip()
-        for animal in animals
-        if animal.get("breed") and animal.get("breed").strip()
-    }, key=str.lower)
+    breed_filter["values"] = breeds
 
-    current_breed = filter_breed.get()
-    breed_filter["values"] = ["All"] + breeds
-
-    if current_breed not in ["All"] + breeds:
+    if filter_breed.get() not in breeds:
         filter_breed.set("All")
 
     apply_filters(reset_page=False)
+    update_account_ui()
+
+
+# ========== ADOPTIONS PAGE ==========
+
+adoptions_page = page_frames["adoptions"]
+
+ad_main = tk.Frame(adoptions_page, bg=BG)
+ad_main.pack(fill="both", expand=True, padx=28, pady=16)
+
+ad_header = tk.Frame(ad_main, bg=BG)
+ad_header.pack(fill="x", pady=(0, 12))
+
+tk.Label(
+    ad_header, text="Adoptions",
+    font=font_title, bg=BG, fg=DARK
+).pack(side="left")
+
+def show_status_help():
+    help_win = tk.Toplevel(root)
+    help_win.title("Adoption statuses")
+    center_window(help_win, 520, 420)
+    help_win.configure(bg=BG)
+    help_win.transient(root)
+    help_win.resizable(True, True)
+    help_win.grab_set()
+
+    tk.Label(
+        help_win, text="Adoption status guide",
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(pady=(18, 14))
+
+    texts = [
+        ("Waiting", "The animal is eligible for adoption but has not received an application yet."),
+        ("Waitlist", "An application has been submitted and is waiting for administrator review."),
+        ("In Progress", "The adoption application has been approved and the adoption process is ongoing."),
+        ("Completed", "The administrator has confirmed that the adoption is finalized."),
+        ("Rejected", "The administrator has rejected the adoption application."),
+    ]
+
+    body = tk.Frame(help_win, bg=BG)
+    body.pack(fill="both", expand=True, padx=28)
+
+    # grid = spolehlive zarovnani bez orezu badge
+    body.columnconfigure(1, weight=1)
+
+    for i, (title, desc) in enumerate(texts):
+        bg_c, fg_c = ADOPTION_COLORS.get(title, ("#e2e8f0", "#475569"))
+
+        lbl = tk.Label(
+            body,
+            text=title,
+            font=font_small,
+            bg=bg_c,
+            fg=fg_c,
+            padx=10,
+            pady=5,
+            width=12,
+            anchor="center",
+        )
+        lbl.grid(row=i, column=0, sticky="nw", pady=6, padx=(0, 14))
+
+        tk.Label(
+            body,
+            text=desc,
+            font=font_sub,
+            bg=BG,
+            fg=TEXT,
+            wraplength=320,
+            justify="left",
+            anchor="w",
+        ).grid(row=i, column=1, sticky="ew", pady=6)
+
+    button(help_win, "Close", help_win.destroy, bg=BORDER, fg=DARK).pack(
+        fill="x", padx=28, pady=18, ipady=6
+    )
+
+
+
+
+button(
+    ad_header, "?", show_status_help,
+    bg=BORDER, fg=DARK, padx=10, pady=4
+).pack(side="left", padx=(12, 0), pady=(8, 0))
+
+tk.Label(
+    ad_header,
+    text="Only healthy animals eligible for adoption",
+    font=font_sub, bg=BG, fg=MUTED
+).pack(side="left", padx=(14, 0), pady=(10, 0))
+
+ad_scroll_frame = tk.Frame(ad_main, bg=BG)
+ad_scroll_frame.pack(fill="both", expand=True)
+
+ad_canvas = tk.Canvas(ad_scroll_frame, bg=BG, highlightthickness=0)
+ad_canvas._is_page_canvas = True
+ad_scroll = ModernScrollbar(ad_scroll_frame, command=ad_canvas.yview, width=14)
+ad_canvas.configure(yscrollcommand=ad_scroll.set)
+ad_scroll.pack(side="right", fill="y")
+ad_canvas.pack(side="left", fill="both", expand=True)
+
+ad_cards = tk.Frame(ad_canvas, bg=BG)
+ad_window = ad_canvas.create_window((0, 0), window=ad_cards, anchor="nw")
+
+ad_cards.bind(
+    "<Configure>",
+    lambda e: ad_canvas.configure(scrollregion=ad_canvas.bbox("all"))
+)
+
+
+def on_ad_resize(event):
+    ad_canvas.itemconfig(ad_window, width=event.width)
+
+
+ad_canvas.bind("<Configure>", on_ad_resize)
+
+
+def open_application_form(dog):
+    if not auth.can_apply_adoption():
+        if not auth.is_logged_in():
+            messagebox.showwarning(
+                "Log In Required",
+                "Please log in as a registered user to apply for adoption.",
+                parent=root
+            )
+        else:
+            messagebox.showwarning(
+                "Permission Denied",
+                "Viewers cannot submit adoption applications.",
+                parent=root
+            )
+        return
+
+    win = tk.Toplevel(root)
+    win.title("Adoption Application")
+    center_window(win, 460, 620)
+    win.configure(bg=BG)
+    win.resizable(True, True)
+    win.minsize(400, 480)
+    win.transient(root)
+    win.grab_set()
+
+    tk.Label(
+        win, text="Adoption Application",
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(pady=(16, 4))
+
+
+    tk.Label(
+        win, text=f"Animal: {dog.get('name', '')}",
+        font=font_ui_bold, bg=BG, fg=PRIMARY_DARK
+    ).pack(pady=(0, 12))
+
+    form = tk.Frame(win, bg=BG)
+    form.pack(fill="both", expand=True, padx=30)
+
+    def ffield(label):
+        tk.Label(form, text=label, font=font_ui, bg=BG, fg=TEXT).pack(anchor="w")
+        e = styled_entry(form)
+        e.pack(fill="x", ipady=6, pady=(3, 8))
+        return e
+
+    first = ffield("First Name *")
+    last = ffield("Last Name *")
+    email = ffield("Email *")
+    phone = ffield("Phone Number *")
+    address = ffield("Address *")
+
+    tk.Label(form, text="Reason / Additional info", font=font_ui, bg=BG, fg=TEXT).pack(anchor="w")
+    reason = tk.Text(
+        form, height=3, font=font_ui, bd=0, relief="flat",
+        bg=WHITE, fg=TEXT, insertbackground=TEXT,
+        highlightthickness=1, highlightbackground=BORDER,
+        highlightcolor=PRIMARY, wrap="word", padx=6, pady=6
+    )
+    reason.pack(fill="x", pady=(3, 12))
+
+    def submit():
+        ok, msg = auth.submit_adoption_application(
+            dog["id"],
+            first.get(), last.get(), email.get(),
+            phone.get(), address.get(),
+            reason.get("1.0", "end")
+        )
+        if not ok:
+            messagebox.showerror("Error", msg, parent=win)
+            return
+        win.destroy()
+        refresh_adoptions()
+        refresh_dogs()
+        update_notif_badge()
+        messagebox.showinfo("Success", msg, parent=root)
+
+    button(form, "Submit Application", submit).pack(fill="x", ipady=8, pady=(0, 16))
+
+
+def create_adoption_card(parent, dog, row, col):
+    card = tk.Frame(
+        parent, bg=WHITE,
+        highlightbackground=BORDER, highlightthickness=2
+    )
+    card.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
+
+    img_frame = tk.Frame(card, bg=PHOTO_BG, height=200)
+    img_frame.pack(fill="x", padx=8, pady=(8, 0))
+    img_frame.pack_propagate(False)
+
+    photo = tk.Label(img_frame, text="No photo", font=font_sub, bg=PHOTO_BG, fg=SOFT)
+    photo.pack(fill="both", expand=True)
+    load_photo(dog.get("image_path"), photo, (320, 200), kind=dog.get("type") or "Unknown")
+
+    info = tk.Frame(card, bg=WHITE)
+    info.pack(fill="both", expand=True, padx=14, pady=(12, 14))
+
+    tk.Label(
+        info, text=dog.get("name", "Unknown"),
+        font=font_card, bg=WHITE, fg=DARK, anchor="w"
+    ).pack(fill="x")
+
+    tk.Label(
+        info,
+        text=f"{dog.get('breed') or 'Unknown breed'}  ·  {auth.format_age(dog)}",
+        font=font_sub, bg=WHITE, fg=MUTED, anchor="w"
+    ).pack(fill="x", pady=(2, 0))
+
+    badges_row = tk.Frame(info, bg=WHITE)
+    badges_row.pack(fill="x", pady=(8, 0))
+
+    gender = dog.get("gender") or "Unknown"
+    badge(badges_row, gender, "#f1f5f9", TEXT).pack(side="left", padx=(0, 6))
+
+    health = dog.get("health_status") or "Unknown"
+    hbg, hfg = HEALTH_COLORS.get(health, HEALTH_COLORS["Unknown"])
+    badge(badges_row, health, hbg, hfg).pack(side="left", padx=(0, 6))
+
+    adop = dog.get("adoption_status") or "Waiting"
+    abg, afg = ADOPTION_COLORS.get(adop, ADOPTION_COLORS["Waiting"])
+    badge(badges_row, adop, abg, afg).pack(side="left")
+
+    tk.Label(
+        info,
+        text=f"Arrived: {dog.get('arrival_date') or '—'}",
+        font=font_sub, bg=WHITE, fg=SOFT, anchor="w"
+    ).pack(fill="x", pady=(8, 0))
+
+    actions = tk.Frame(info, bg=WHITE)
+    actions.pack(fill="x", pady=(12, 0))
+
+    button(
+        actions, "Details",
+        lambda d=dog: open_animal_details(d),
+        bg=BORDER, fg=DARK
+    ).pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=3)
+
+    if adop in ("Waiting", "Waitlist") and auth.can_apply_adoption():
+        button(
+            actions, "Apply",
+            lambda d=dog: open_application_form(d),
+            bg=PRIMARY, fg="white"
+        ).pack(side="left", fill="x", expand=True, ipady=3)
+
+    bind_card_hover(card)
+
+
+def refresh_adoptions():
+    for w in ad_cards.winfo_children():
+        w.destroy()
+
+    animals = auth.get_adoptable_dogs(refresh=True)
+
+    if not animals:
+        empty = tk.Frame(ad_cards, bg=BG)
+        empty.grid(row=0, column=0, pady=60)
+        tk.Label(empty, text="🏠", font=font_emoji, bg=BG, fg=SOFT).pack()
+        tk.Label(
+            empty, text="No animals currently available for adoption.",
+            font=font_ui_bold, bg=BG, fg=MUTED
+        ).pack(pady=(8, 0))
+        tk.Label(
+            empty, text="Healthy animals will appear here automatically.",
+            font=font_sub, bg=BG, fg=SOFT
+        ).pack()
+        return
+
+    cols = 3
+    for i, animal in enumerate(animals):
+        create_adoption_card(ad_cards, animal, i // cols, i % cols)
+
+    for c in range(cols):
+        ad_cards.columnconfigure(c, weight=1, uniform="ad")
+
+    ad_canvas.yview_moveto(0)
+    update_notif_badge()
+
+
+# ========== PENDING / ADMIN REVIEW ==========
+
+def open_pending_list():
+    if not auth.can_review_applications():
+        return
+
+    apps = auth.get_pending_applications()
+
+    win = tk.Toplevel(root)
+    win.title("Pending Applications")
+    center_window(win, 520, 480)
+    win.configure(bg=BG)
+    win.transient(root)
+    win.grab_set()
+
+    tk.Label(
+        win, text="Pending adoption applications",
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(pady=(16, 8))
+
+    if not apps:
+        tk.Label(
+            win, text="No pending applications.",
+            font=font_ui, bg=BG, fg=MUTED
+        ).pack(pady=30)
+        button(win, "Close", win.destroy, bg=BORDER, fg=DARK).pack(
+            fill="x", padx=30, pady=16, ipady=6
+        )
+        return
+
+    list_frame = tk.Frame(win, bg=BG)
+    list_frame.pack(fill="both", expand=True, padx=20)
+
+    for app in apps:
+        row = card_frame(list_frame)
+        row.pack(fill="x", pady=6)
+        inner = tk.Frame(row, bg=WHITE)
+        inner.pack(fill="x", padx=14, pady=12)
+
+        tk.Label(
+            inner,
+            text=f"{app.get('first_name', '')} {app.get('last_name', '')}",
+            font=font_ui_bold, bg=WHITE, fg=DARK
+        ).pack(anchor="w")
+        tk.Label(
+            inner,
+            text=f"Animal: {app.get('dog_name') or '—'}  ·  {app.get('created_at', '')[:16]}",
+            font=font_sub, bg=WHITE, fg=MUTED
+        ).pack(anchor="w", pady=(2, 6))
+
+        button(
+            inner, "Review",
+            lambda a=app: (win.destroy(), open_application_review(a["id"])),
+            bg=PRIMARY, fg="white", padx=12, pady=4
+        ).pack(anchor="e")
+
+    button(win, "Close", win.destroy, bg=BORDER, fg=DARK).pack(
+        fill="x", padx=30, pady=12, ipady=6
+    )
+
+
+def open_application_review(app_id):
+    if not auth.can_review_applications():
+        return
+
+    app = auth.get_application(app_id)
+    if not app:
+        messagebox.showerror("Error", "Application not found.", parent=root)
+        return
+
+    win = tk.Toplevel(root)
+    win.title("Review Application")
+    center_window(win, 560, 760)
+    win.configure(bg=BG)
+    win.resizable(True, True)
+    win.minsize(480, 500)
+    win.transient(root)
+    win.grab_set()
+
+    # SCROLL REVIEW
+
+    outer = tk.Frame(win, bg=BG)
+    outer.pack(fill="both", expand=True)
+
+    rev_canvas = tk.Canvas(outer, bg=BG, highlightthickness=0, bd=0)
+    rev_scroll = ModernScrollbar(outer, command=rev_canvas.yview, width=12)
+    rev_scroll.pack(side="right", fill="y")
+    rev_canvas.pack(side="left", fill="both", expand=True)
+    rev_canvas.configure(yscrollcommand=rev_scroll.set)
+    form_canvases.append(rev_canvas)
+
+    content = tk.Frame(rev_canvas, bg=BG)
+    content_id = rev_canvas.create_window((0, 0), window=content, anchor="nw")
+
+    def update_rev_scroll(event=None):
+        rev_canvas.configure(scrollregion=rev_canvas.bbox("all"))
+
+    def resize_rev(event):
+        rev_canvas.itemconfig(content_id, width=event.width)
+        rev_canvas.after_idle(update_rev_scroll)
+
+    content.bind("<Configure>", update_rev_scroll)
+    rev_canvas.bind("<Configure>", resize_rev)
+
+    def remove_rev(event):
+        if event.widget == win:
+            if rev_canvas in form_canvases:
+                form_canvases.remove(rev_canvas)
+            scroll_amounts.pop(rev_canvas, None)
+
+    win.bind("<Destroy>", remove_rev)
+
+    pad = tk.Frame(content, bg=BG)
+    pad.pack(fill="both", expand=True, padx=24, pady=16)
+
+    tk.Label(
+        pad, text="Application review",
+        font=font_heading, bg=BG, fg=DARK
+    ).pack(anchor="w")
+
+    # profil zvirete
+    animal_box = card_frame(pad)
+    animal_box.pack(fill="x", pady=(12, 10))
+    ab = tk.Frame(animal_box, bg=WHITE)
+    ab.pack(fill="x", padx=12, pady=12)
+
+    photo = tk.Label(ab, text="🐾", font=font_emoji, bg=PHOTO_BG)
+    photo.pack(side="left", padx=(0, 14))
+    load_photo(
+        app.get("dog_image"), photo, (140, 140),
+        kind=app.get("dog_type")
+    )
+
+    right = tk.Frame(ab, bg=WHITE)
+    right.pack(side="left", fill="both", expand=True)
+
+    tk.Label(
+        right, text=app.get("dog_name") or "Unknown animal",
+        font=font_card, bg=WHITE, fg=DARK
+    ).pack(anchor="w")
+
+    dog_age = None
+    if app.get("dog_age") is not None:
+        dog_age = f"{app['dog_age']} {app.get('dog_age_unit') or 'Years'}"
+
+    meta_lines = [
+        f"Type: {app.get('dog_type') or 'Unknown'}",
+        f"Breed: {app.get('dog_breed') or 'Unknown'}",
+        f"Gender: {app.get('dog_gender') or 'Unknown'}",
+        f"Age: {dog_age or 'Unknown'}",
+        f"Health: {app.get('dog_health') or 'Unknown'}",
+        f"Vaccination: {app.get('dog_vaccination') or 'Unknown'}",
+        f"Adoption status: {app.get('dog_adoption_status') or 'Waiting'}",
+        f"Arrival: {app.get('dog_arrival') or '—'}",
+    ]
+    for line in meta_lines:
+        tk.Label(
+            right, text=line, font=font_sub, bg=WHITE, fg=MUTED, anchor="w"
+        ).pack(anchor="w")
+
+    if app.get("dog_description"):
+        tk.Label(
+            right,
+            text=app.get("dog_description"),
+            font=font_sub, bg=WHITE, fg=TEXT,
+            wraplength=280, justify="left", anchor="w"
+        ).pack(anchor="w", pady=(6, 0))
+
+    tk.Label(
+        right, text=f"Application status: {app.get('status')}",
+        font=font_ui_bold, bg=WHITE, fg=PRIMARY_DARK
+    ).pack(anchor="w", pady=(8, 0))
+
+    info_card = card_frame(pad)
+    info_card.pack(fill="x", pady=(0, 10))
+    ic = tk.Frame(info_card, bg=WHITE)
+    ic.pack(fill="x", padx=16, pady=12)
+
+    def row(lbl, val):
+        r = tk.Frame(ic, bg=WHITE)
+        r.pack(fill="x", pady=3)
+        tk.Label(r, text=lbl, font=font_ui, bg=WHITE, fg=MUTED, width=14, anchor="w").pack(side="left")
+        tk.Label(r, text=str(val or "—"), font=font_ui_bold, bg=WHITE, fg=DARK, anchor="w", wraplength=320).pack(side="left", fill="x", expand=True)
+
+    row("Applicant", f"{app.get('first_name', '')} {app.get('last_name', '')}")
+    row("Email", app.get("email"))
+    row("Phone", app.get("phone"))
+    row("Address", app.get("address"))
+    row("Reason", app.get("reason"))
+
+    tk.Label(
+        pad, text="Admin comment / reason",
+        font=font_ui, bg=BG, fg=TEXT
+    ).pack(anchor="w", pady=(4, 2))
+
+    comment = tk.Text(
+        pad, height=3, font=font_ui, bd=0, relief="flat",
+        bg=WHITE, fg=TEXT, insertbackground=TEXT,
+        highlightthickness=1, highlightbackground=BORDER,
+        highlightcolor=PRIMARY, wrap="word", padx=6, pady=6
+    )
+    comment.pack(fill="x")
+    if app.get("admin_comment"):
+        comment.insert("1.0", app["admin_comment"])
+
+    btns = tk.Frame(pad, bg=BG)
+    btns.pack(fill="x", pady=(14, 0))
+
+
+    def do_approve():
+        ok, msg = auth.approve_application(app_id, comment.get("1.0", "end").strip())
+        if ok:
+            win.destroy()
+            update_notif_badge()
+            refresh_adoptions()
+            refresh_dogs()
+            messagebox.showinfo("Approved", msg, parent=root)
+        else:
+            messagebox.showerror("Error", msg, parent=win)
+
+    def do_reject():
+        ok, msg = auth.reject_application(app_id, comment.get("1.0", "end").strip())
+        if ok:
+            win.destroy()
+            update_notif_badge()
+            refresh_adoptions()
+            refresh_dogs()
+            messagebox.showinfo("Rejected", msg, parent=root)
+        else:
+            messagebox.showerror("Error", msg, parent=win)
+
+    def do_complete():
+        ok, msg = auth.complete_adoption(app_id, comment.get("1.0", "end").strip())
+        if ok:
+            win.destroy()
+            update_notif_badge()
+            refresh_adoptions()
+            refresh_dogs()
+            if current_page_name == "statistics":
+                refresh_statistics()
+            if current_page_name == "dashboard":
+                refresh_dashboard()
+            messagebox.showinfo("Completed", msg, parent=root)
+        else:
+            messagebox.showerror("Error", msg, parent=win)
+
+    status = app.get("status")
+    if status == "Waitlist":
+        button(btns, "Approve", do_approve).pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=6)
+        button(btns, "Reject", do_reject, bg="#fee2e2", fg="#b91c1c").pack(side="left", fill="x", expand=True, ipady=6)
+    elif status == "In Progress":
+        button(btns, "Mark Completed", do_complete).pack(side="left", fill="x", expand=True, padx=(0, 6), ipady=6)
+        button(btns, "Reject", do_reject, bg="#fee2e2", fg="#b91c1c").pack(side="left", fill="x", expand=True, ipady=6)
+
+    button(pad, "Close", win.destroy, bg=BORDER, fg=DARK).pack(
+        fill="x", pady=(10, 0), ipady=6
+    )
+
+    win.after(100, update_rev_scroll)
+
+
+# ========== VETERINARY ==========
+
+
+vet_page = page_frames["veterinary"]
+
+vet_inner = tk.Frame(vet_page, bg=BG)
+vet_inner.pack(fill="both", expand=True)
+
+vet_card = card_frame(vet_inner)
+vet_card.place(relx=0.5, rely=0.45, anchor="center")
+
+vc = tk.Frame(vet_card, bg=WHITE)
+vc.pack(padx=60, pady=50)
+
+vet_emoji = tk.Label(vc, text="🩺", font=font.Font(size=48), bg=WHITE)
+vet_emoji.pack()
+vet_title = tk.Label(
+    vc, text="Veterinary Records",
+    font=font_title, bg=WHITE, fg=DARK
+)
+vet_title.pack(pady=(12, 4))
+vet_under = tk.Label(
+    vc, text="Under Construction",
+    font=font_heading, bg=WHITE, fg=PRIMARY_DARK
+)
+vet_under.pack()
+vet_desc = tk.Label(
+    vc,
+    text="This section is currently being developed.\nCheck back soon for medical records and treatments.",
+    font=font_ui, bg=WHITE, fg=MUTED, justify="center"
+)
+vet_desc.pack(pady=(12, 0))
+
+
+def refresh_veterinary():
+    page_bg = BG
+    card_bg = WHITE
+    title_fg = DARK
+    accent = PRIMARY_DARK
+    muted = MUTED
+
+    vet_page.configure(bg=page_bg)
+    vet_inner.configure(bg=page_bg)
+    vet_card.configure(bg=card_bg, highlightbackground=BORDER)
+    vc.configure(bg=card_bg)
+    vet_emoji.configure(bg=card_bg)
+    vet_title.configure(bg=card_bg, fg=title_fg)
+    vet_under.configure(bg=card_bg, fg=accent)
+    vet_desc.configure(bg=card_bg, fg=muted)
+
+
+
+# ========== STATISTICS ==========
+
+stats_page = page_frames["statistics"]
+
+# scrollovatelna statistika
+stats_scroll_outer = tk.Frame(stats_page, bg=BG)
+stats_scroll_outer.pack(fill="both", expand=True)
+
+stats_canvas = tk.Canvas(stats_scroll_outer, bg=BG, highlightthickness=0, bd=0)
+stats_canvas._is_page_canvas = True
+stats_scrollbar = ModernScrollbar(
+    stats_scroll_outer, command=stats_canvas.yview, width=14
+)
+stats_scrollbar.pack(side="right", fill="y")
+stats_canvas.pack(side="left", fill="both", expand=True)
+stats_canvas.configure(yscrollcommand=stats_scrollbar.set)
+
+stats_inner = tk.Frame(stats_canvas, bg=BG)
+stats_window_id = stats_canvas.create_window(
+    (0, 0), window=stats_inner, anchor="nw"
+)
+
+
+def _stats_update_scroll(event=None):
+    stats_canvas.configure(scrollregion=stats_canvas.bbox("all"))
+
+
+def _stats_resize(event):
+    stats_canvas.itemconfig(stats_window_id, width=event.width)
+    stats_canvas.after_idle(_stats_update_scroll)
+
+
+stats_inner.bind("<Configure>", _stats_update_scroll)
+stats_canvas.bind("<Configure>", _stats_resize)
+
+stats_main = tk.Frame(stats_inner, bg=BG)
+stats_main.pack(fill="both", expand=True, padx=28, pady=16)
+
+tk.Label(
+    stats_main, text="Statistics",
+    font=font_title, bg=BG, fg=DARK
+).pack(anchor="w", pady=(0, 12))
+
+stats_cards_row = tk.Frame(stats_main, bg=BG)
+stats_cards_row.pack(fill="x", pady=(0, 14))
+
+stat_value_labels = {}
+
+
+def make_top_stat(parent, title, key, color):
+    f = card_frame(parent)
+    f.pack(side="left", fill="x", expand=True, padx=(0, 10))
+    inner = tk.Frame(f, bg=WHITE)
+    inner.pack(fill="x", padx=16, pady=14)
+    tk.Label(inner, text=title, font=font_sub, bg=WHITE, fg=MUTED).pack(anchor="w")
+    lbl = tk.Label(inner, text="0", font=font_title, bg=WHITE, fg=color)
+    lbl.pack(anchor="w")
+    stat_value_labels[key] = lbl
+
+
+make_top_stat(stats_cards_row, "Total Animals", "total", PRIMARY_DARK)
+make_top_stat(stats_cards_row, "Available", "available", "#166534")
+make_top_stat(stats_cards_row, "Adopted", "adopted", "#1e40af")
+make_top_stat(stats_cards_row, "Under Treatment", "under_treatment", "#92400e")
+
+charts_host = tk.Frame(stats_main, bg=BG)
+charts_host.pack(fill="both", expand=True)
+
+
+def clear_charts():
+    global chart_widgets
+    for w in chart_widgets:
+        try:
+            w.destroy()
+        except Exception:
+            pass
+    chart_widgets = []
+    for w in charts_host.winfo_children():
+        w.destroy()
+
+
+def embed_figure(fig, parent):
+    try:
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+    except ImportError:
+        tk.Label(
+            parent, text="Install matplotlib to see charts: pip install matplotlib",
+            font=font_ui, bg=WHITE, fg=MUTED
+        ).pack(pady=20)
+        return None
+
+    canvas_widget = FigureCanvasTkAgg(fig, master=parent)
+    canvas_widget.draw()
+    widget = canvas_widget.get_tk_widget()
+    widget.pack(fill="x", expand=False, padx=8, pady=8)
+    chart_widgets.append(widget)
+    return canvas_widget
+
+
+def refresh_statistics():
+    clear_charts()
+    data = auth.get_statistics()
+
+    for key, lbl in stat_value_labels.items():
+        lbl.config(text=str(data.get(key, 0)))
+
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        tk.Label(
+            charts_host,
+            text="Install matplotlib: pip install matplotlib",
+            font=font_ui, bg=BG, fg=MUTED
+        ).pack(pady=40)
+        stats_canvas.after_idle(_stats_update_scroll)
+        return
+
+    grid = tk.Frame(charts_host, bg=BG)
+    grid.pack(fill="x", expand=False)
+
+    # row 1
+    row1 = tk.Frame(grid, bg=BG)
+    row1.pack(fill="x", expand=False, pady=(0, 10))
+
+    # Animals by Type – bar
+    c1 = card_frame(row1)
+    c1.pack(side="left", fill="both", expand=True, padx=(0, 8))
+    tk.Label(c1, text="Animals by Type", font=font_ui_bold, bg=WHITE, fg=DARK).pack(anchor="w", padx=12, pady=(10, 0))
+
+    fig1, ax1 = plt.subplots(figsize=(4.5, 2.8), dpi=100)
+    fig1.patch.set_facecolor("white")
+    ax1.set_facecolor("white")
+    types = data.get("by_type") or []
+    if types:
+        labels = [t["label"] for t in types]
+        vals = [t["c"] for t in types]
+        ax1.bar(labels, vals, color=PRIMARY)
+    else:
+        ax1.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax1.transAxes, color=MUTED)
+    ax1.tick_params(colors=TEXT, labelsize=8)
+    for spine in ax1.spines.values():
+        spine.set_color(BORDER)
+    fig1.tight_layout()
+    embed_figure(fig1, c1)
+    plt.close(fig1)
+
+    # Health – pie
+    c2 = card_frame(row1)
+    c2.pack(side="left", fill="both", expand=True)
+    tk.Label(c2, text="Health Status", font=font_ui_bold, bg=WHITE, fg=DARK).pack(anchor="w", padx=12, pady=(10, 0))
+
+    fig2, ax2 = plt.subplots(figsize=(4.5, 2.8), dpi=100)
+    fig2.patch.set_facecolor("white")
+    health = data.get("by_health") or []
+    if health and sum(h["c"] for h in health) > 0:
+        labels = [h["label"] for h in health]
+        vals = [h["c"] for h in health]
+        colors = ["#22c55e", "#f59e0b", "#ef4444", "#94a3b8", PRIMARY]
+        ax2.pie(vals, labels=labels, autopct="%1.0f%%", colors=colors[:len(vals)], textprops={"fontsize": 8})
+    else:
+        ax2.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax2.transAxes, color=MUTED)
+        ax2.set_axis_off()
+    fig2.tight_layout()
+    embed_figure(fig2, c2)
+    plt.close(fig2)
+
+    # row 2
+    row2 = tk.Frame(grid, bg=BG)
+    row2.pack(fill="x", expand=False, pady=(0, 10))
+
+    # Monthly adoptions – line
+    c3 = card_frame(row2)
+    c3.pack(side="left", fill="both", expand=True, padx=(0, 8))
+    tk.Label(c3, text="Monthly Adoptions", font=font_ui_bold, bg=WHITE, fg=DARK).pack(anchor="w", padx=12, pady=(10, 0))
+
+    fig3, ax3 = plt.subplots(figsize=(4.5, 2.8), dpi=100)
+    fig3.patch.set_facecolor("white")
+    ax3.set_facecolor("white")
+    monthly = data.get("monthly") or []
+    if monthly:
+        months = [m["month"] for m in monthly]
+        vals = [m["c"] for m in monthly]
+        ax3.plot(months, vals, marker="o", color=PRIMARY_DARK, linewidth=2)
+        ax3.fill_between(range(len(vals)), vals, alpha=0.15, color=PRIMARY)
+        ax3.set_xticks(range(len(months)))
+        ax3.set_xticklabels(months, rotation=30, ha="right", fontsize=7)
+    else:
+        ax3.text(0.5, 0.5, "No completed adoptions yet", ha="center", va="center", transform=ax3.transAxes, color=MUTED)
+    ax3.tick_params(colors=TEXT, labelsize=8)
+    for spine in ax3.spines.values():
+        spine.set_color(BORDER)
+    fig3.tight_layout()
+    embed_figure(fig3, c3)
+    plt.close(fig3)
+
+    # Adoption status – bar
+    c4 = card_frame(row2)
+    c4.pack(side="left", fill="both", expand=True)
+    tk.Label(c4, text="Adoption Status", font=font_ui_bold, bg=WHITE, fg=DARK).pack(anchor="w", padx=12, pady=(10, 0))
+
+    fig4, ax4 = plt.subplots(figsize=(4.5, 2.8), dpi=100)
+    fig4.patch.set_facecolor("white")
+    ax4.set_facecolor("white")
+    adop = data.get("by_adoption") or []
+    if adop:
+        labels = [a["label"] for a in adop]
+        vals = [a["c"] for a in adop]
+        bar_colors = [ADOPTION_COLORS.get(l, (PRIMARY, PRIMARY))[1] for l in labels]
+        ax4.barh(labels, vals, color=bar_colors)
+    else:
+        ax4.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax4.transAxes, color=MUTED)
+    ax4.tick_params(colors=TEXT, labelsize=8)
+    for spine in ax4.spines.values():
+        spine.set_color(BORDER)
+    fig4.tight_layout()
+    embed_figure(fig4, c4)
+    plt.close(fig4)
+
+    stats_canvas.after_idle(_stats_update_scroll)
+    stats_canvas.yview_moveto(0)
+
+
+
+# ========== SETTINGS ==========
+
+settings_page = page_frames["settings"]
+
+settings_main = tk.Frame(settings_page, bg=BG)
+settings_main.pack(fill="both", expand=True, padx=28, pady=20)
+
+settings_title = tk.Label(
+    settings_main, text="Settings",
+    font=font_title, bg=BG, fg=DARK
+)
+settings_title.pack(anchor="w", pady=(0, 6))
+
+settings_sub = tk.Label(
+    settings_main, text="Appearance",
+    font=font_heading, bg=BG, fg=DARK
+)
+settings_sub.pack(anchor="w", pady=(12, 10))
+
+theme_row = tk.Frame(settings_main, bg=BG)
+theme_row.pack(fill="x")
+
+theme_card_refs = {}
+
+
+def _build_theme_card(parent, key, title, subtitle, preview_colors):
+    card = tk.Frame(
+        parent, bg=WHITE,
+        highlightbackground=BORDER, highlightthickness=2
+    )
+    card.pack(side="left", fill="both", expand=True, padx=(0, 14))
+
+    inner = tk.Frame(card, bg=WHITE)
+    inner.pack(fill="both", expand=True, padx=18, pady=16)
+
+    # mini preview
+    prev = tk.Frame(inner, bg=preview_colors[0], height=70)
+    prev.pack(fill="x", pady=(0, 12))
+    prev.pack_propagate(False)
+
+    bar = tk.Frame(prev, bg=preview_colors[1], width=28)
+    bar.pack(side="left", fill="y")
+    body = tk.Frame(prev, bg=preview_colors[0])
+    body.pack(side="left", fill="both", expand=True, padx=10, pady=10)
+    tk.Frame(body, bg=preview_colors[2], height=10).pack(fill="x", pady=(0, 6))
+    tk.Frame(body, bg=preview_colors[2], height=10).pack(fill="x")
+
+    title_lbl = tk.Label(
+        inner, text=title, font=font_card, bg=WHITE, fg=DARK, anchor="w"
+    )
+    title_lbl.pack(fill="x")
+
+    sub_lbl = tk.Label(
+        inner, text=subtitle, font=font_sub, bg=WHITE, fg=MUTED, anchor="w"
+    )
+    sub_lbl.pack(fill="x", pady=(2, 12))
+
+    status = tk.Label(
+        inner, text="", font=font_small, bg=WHITE, fg=PRIMARY_DARK, anchor="w"
+    )
+    status.pack(fill="x", pady=(0, 8))
+
+    def select_theme(k=key):
+        apply_theme(k)
+        refresh_settings()
+
+    btn = button(
+        inner,
+        "Select",
+        select_theme,
+        bg=PRIMARY, fg="white"
+    )
+    btn.pack(fill="x", ipady=4)
+
+    theme_card_refs[key] = {
+        "card": card,
+        "status": status,
+        "btn": btn,
+        "inner": inner,
+        "title_lbl": title_lbl,
+        "sub_lbl": sub_lbl,
+        "prev": prev,
+    }
+    return card
+
+
+_build_theme_card(
+    theme_row,
+    "light",
+    "Light mode",
+    "Bright background, dark text – default look.",
+    ("#f1f5f9", "#0f172a", "#ffffff"),
+)
+
+_build_theme_card(
+    theme_row,
+    "dark",
+    "Dark mode",
+    "Dark background, light text – easier on the eyes.",
+    ("#0b1220", "#020617", "#111827"),
+)
+
+
+# pevne barvy preview (nesmi se menit tematem)
+THEME_PREVIEWS = {
+    "light": ("#f1f5f9", "#0f172a", "#ffffff"),
+    "dark": ("#0b1220", "#020617", "#111827"),
+}
+
+
+def refresh_settings():
+    # nadpisy – vzdy kontrastni
+    title_fg = "#f8fafc" if current_theme == "dark" else "#0f172a"
+    sub_fg = "#c4b5fd" if current_theme == "dark" else "#4f46e5"
+    muted_fg = "#cbd5e1" if current_theme == "dark" else "#64748b"
+    card_bg = "#1e293b" if current_theme == "dark" else "#ffffff"
+    page_bg = BG
+    btn_text_on_primary = "#0f172a" if current_theme == "dark" else "#ffffff"
+    selected_btn_bg = "#334155" if current_theme == "dark" else "#e2e8f0"
+    selected_btn_fg = "#f8fafc" if current_theme == "dark" else "#0f172a"
+
+    settings_page.configure(bg=page_bg)
+    settings_main.configure(bg=page_bg)
+    theme_row.configure(bg=page_bg)
+
+    settings_title.configure(bg=page_bg, fg=title_fg)
+    settings_sub.configure(bg=page_bg, fg=sub_fg)
+
+    for key, refs in theme_card_refs.items():
+        active = (key == current_theme)
+        border_c = PRIMARY if active else BORDER
+
+        refs["card"].config(
+            bg=card_bg,
+            highlightbackground=border_c,
+            highlightthickness=2
+        )
+        refs["inner"].config(bg=card_bg)
+
+        refs["title_lbl"].config(bg=card_bg, fg=title_fg)
+        refs["sub_lbl"].config(bg=card_bg, fg=muted_fg)
+        refs["status"].config(
+            text="●  Active" if active else "",
+            bg=card_bg,
+            fg="#c4b5fd" if current_theme == "dark" else "#4f46e5"
+        )
+
+        # obnov pevne preview barvy
+        prev_colors = THEME_PREVIEWS[key]
+        try:
+            refs["prev"].config(bg=prev_colors[0])
+            for child in refs["prev"].winfo_children():
+                # levy pruh / body
+                kids = child.winfo_children()
+                if not kids:
+                    # sidebar bar
+                    child.config(bg=prev_colors[1])
+                else:
+                    child.config(bg=prev_colors[0])
+                    for line in kids:
+                        line.config(bg=prev_colors[2])
+        except Exception:
+            pass
+
+        if active:
+            refs["btn"].config(
+                text="Selected",
+                bg=selected_btn_bg,
+                fg=selected_btn_fg,
+                activebackground=selected_btn_bg,
+                activeforeground=selected_btn_fg,
+            )
+        else:
+            refs["btn"].config(
+                text="Select",
+                bg=PRIMARY,
+                fg=btn_text_on_primary,
+                activebackground=PRIMARY,
+                activeforeground=btn_text_on_primary,
+            )
+
+
 
 
 # ZAPNI SE
@@ -1755,6 +3187,9 @@ def refresh_dogs():
 add_dog_btn.config(command=open_dog_form)
 
 update_account_ui()
+show_page("dashboard")
+refresh_dashboard()
 refresh_dogs()
+refresh_settings()
 
 root.mainloop()
